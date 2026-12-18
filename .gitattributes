@@ -1,6 +1,6 @@
-# Всё, что попадает в контейнер, обязано быть с LF: CRLF в шебанге (`#!/bin/sh^M`)
-# ломает запуск CGI и хук-скриптов, а разработка идёт с Windows, где
-# core.autocrlf=true иначе подсунет CRLF при клонировании.
+# Everything that goes into the container must have LF: CRLF in a shebang (`#!/bin/sh^M`)
+# breaks running the CGI and hook scripts, and development happens on Windows, where
+# core.autocrlf=true would otherwise slip in CRLF on clone.
 * text=auto eol=lf
 rootfs.tar binary
 *.mrs binary

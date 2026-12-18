@@ -1,8 +1,8 @@
 #!/bin/sh
-# POST text/plain: строка 1 — логин, строка 2 — пароль -> сессия + cookie sid.
+# POST text/plain: line 1 is the login, line 2 the password -> session + sid cookie.
 # Returns: { "ok": bool, "output": "...", "retryAfter": N }
-# Перебор: после 5 ошибок подряд 30 с блокировки (429), после каждой ошибки
-# пауза min(попыток,3) с. Счётчик один на панель, сбрасывается успешным входом.
+# Brute force: after 5 failures in a row, a 30 s lock (429); after each failure
+# a pause of min(attempts,3) s. One counter per panel, reset by a successful login.
 AUTH_PUBLIC=1
 . /www/cgi-bin/_lib.sh
 . /www/cgi-bin/_guard.sh
@@ -13,7 +13,7 @@ LOCK_AFTER=5
 LOCK_SECONDS=30
 
 if ! auth_required; then
-  send_json "200 OK"; printf '{"ok":true,"output":"вход выключен (WEB_AUTH=off)"}'; exit 0
+  send_json "200 OK"; printf '{"ok":true,"output":"%s"}' "$(L 'вход выключен (WEB_AUTH=off)' 'login is off (WEB_AUTH=off)' '登录已关闭（WEB_AUTH=off）')"; exit 0
 fi
 
 TMPDIR_="/dev/shm"; { [ -d "$TMPDIR_" ] && [ -w "$TMPDIR_" ]; } || TMPDIR_="/tmp"
@@ -33,11 +33,11 @@ case "$count" in ''|*[!0-9]*) count=0 ;; esac
 case "$ts" in ''|*[!0-9]*) ts=0 ;; esac
 if [ "$count" -ge "$LOCK_AFTER" ] && [ $((now - ts)) -lt "$LOCK_SECONDS" ]; then
   send_json "429 Too Many Requests"
-  printf '{"ok":false,"output":"слишком много попыток","retryAfter":%s}' $((LOCK_SECONDS - (now - ts)))
+  printf '{"ok":false,"output":"%s","retryAfter":%s}' "$(L 'слишком много попыток' 'too many attempts' '尝试次数过多')" $((LOCK_SECONDS - (now - ts)))
   exit 0
 fi
 
-# $1$ / $5$ / $6$: алгоритм и соль берём из самого хеша, считаем тем же openssl
+# $1$ / $5$ / $6$: algorithm and salt come from the hash itself, computed with the same openssl
 # shellcheck disable=SC2016
 case "$WEB_PASSWORD_HASH" in
   '$1$'*) ALG=-1 ;;
@@ -46,7 +46,7 @@ case "$WEB_PASSWORD_HASH" in
   *)
     echo "login: unsupported WEB_PASSWORD_HASH format (expected \$1\$, \$5\$ or \$6\$)" >&2
     send_json "500 Internal Server Error"
-    printf '{"ok":false,"output":"хеш пароля в неподдерживаемом формате, см. лог контейнера"}'
+    printf '{"ok":false,"output":"%s"}' "$(L 'хеш пароля в неподдерживаемом формате, см. лог контейнера' 'the password hash is in an unsupported format, see the container log' '密码哈希格式不受支持，请查看容器日志')"
     exit 0 ;;
 esac
 SALT="$(printf '%s' "$WEB_PASSWORD_HASH" | cut -d'$' -f3)"

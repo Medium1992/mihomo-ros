@@ -1,8 +1,8 @@
 #!/bin/sh
-# POST -> tar с config.yaml и 4 каталогами (бэкап проекта).
-# Отбор через тот же whitelist, что у import-all: что экспортнули, то и примем;
-# рантайм-мусор (cache.db, geoip.metadb, .config.bak) не попадает.
-# Архив содержит секреты открытым текстом -> no-store.
+# POST -> a tar with config.yaml and the 4 directories (project backup).
+# Files are picked by the same whitelist as import-all: whatever is exported is accepted back;
+# runtime junk (cache.db, geoip.metadb, .config.bak) is left out.
+# The archive holds secrets in plain text -> no-store.
 . /www/cgi-bin/_lib.sh
 . /www/cgi-bin/_guard.sh
 guard_text
@@ -25,7 +25,7 @@ for key in scripts scripts-post proxy-providers provider-rules; do
     res_ext_ok "$key" "$bn" || continue
     cp "$f" "$STAGE/$key/$bn"
   done
-  rmdir "$STAGE/$key" 2>/dev/null || true   # пустую папку не тащим
+  rmdir "$STAGE/$key" 2>/dev/null || true   # don't ship empty folders
 done
 
 printf 'Status: 200 OK\r\n'

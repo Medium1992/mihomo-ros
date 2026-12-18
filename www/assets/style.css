@@ -1,4 +1,4 @@
-/* ── mihomo-ros UI · «Редактор» ─────────────────────────────── */
+/* ── mihomo-ros UI · "Editor" ─────────────────────────────── */
 @font-face {
   font-family: "JetBrains Mono"; font-weight: 400; font-style: normal; font-display: swap;
   src: url("/assets/fonts/JetBrainsMono-Regular.woff2") format("woff2");
@@ -41,7 +41,7 @@ button { cursor: pointer; }
   *, *::before, *::after { transition: none !important; animation: none !important; }
 }
 
-/* ── вход ─────────────────────────────────────────────────── */
+/* ── login ────────────────────────────────────────────────── */
 .login-body { display: grid; place-items: center; padding: 16px; min-height: 100%; }
 .login { width: 100%; max-width: 420px; font-family: var(--mono); font-size: 13.5px; }
 .login-host { display: flex; align-items: center; gap: 12px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
@@ -63,8 +63,16 @@ button { cursor: pointer; }
 .login-msg.err { color: var(--err); }
 .login-hint { margin: 6px 0 0; color: var(--mute-2); font-size: 12px; }
 .login-hint kbd { font-family: var(--mono); color: var(--mute); background: var(--panel); padding: 0 5px; border-radius: 3px; }
+.login-hint { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 12px; }
+.login-lang { display: inline-flex; gap: 2px; }
+.login-lang-btn {
+  background: none; border: 0; padding: 0 5px; border-radius: 3px;
+  color: var(--mute-2); font: 12px var(--mono);
+}
+.login-lang-btn:hover { color: var(--text-2); }
+.login-lang-btn[aria-pressed="true"] { color: var(--accent); background: var(--panel); }
 
-/* ── каркас приложения ────────────────────────────────────── */
+/* ── app frame ───────────────────────────────────────────── */
 :root { --act-w: 46px; }
 body.act-expanded { --act-w: 188px; }
 .app {
@@ -73,8 +81,8 @@ body.act-expanded { --act-w: 188px; }
   height: 100vh; height: 100dvh; overflow: hidden;
 }
 
-/* панель действий: 46px с иконками или 188px с подписями; ширина анимируется,
-   иконки стоят на месте, подписи проявляются */
+/* action bar: 46px with icons or 188px with labels; the width animates,
+   icons stay in place, labels fade in */
 .act {
   width: var(--act-w); transition: width .18s ease; overflow: hidden;
   background: #17191E; border-right: 1px solid var(--line);
@@ -90,7 +98,7 @@ body.act-expanded { --act-w: 188px; }
   color: var(--text); border-radius: 0;
   font-family: var(--ui); font-weight: 600; font-size: 12.5px;
 }
-/* состояние ядра под маркой: точка в слоте иконки, текст и версия рядом */
+/* core status under the brand: a dot in the icon slot, text and version next to it */
 .act-status {
   width: 34px; min-height: 54px; display: flex; align-items: center; gap: 10px; padding: 2px 8px 6px;
   margin-bottom: 6px; border-bottom: 1px solid var(--line); flex: 0 0 auto;
@@ -115,7 +123,7 @@ body.act-expanded .act-brand, body.act-expanded .act-btn { width: 176px; }
 body.act-expanded .act-label { opacity: 1; transition-delay: .08s; }
 body.act-expanded .act-toggle svg { transform: rotate(180deg); }
 
-/* проводник */
+/* explorer */
 .explorer {
   background: var(--panel); border-right: 1px solid var(--line);
   display: flex; flex-direction: column; min-height: 0; min-width: 0;
@@ -154,7 +162,7 @@ body.act-expanded .act-toggle svg { transform: rotate(180deg); }
 .explorer-hint code { font-family: var(--mono); color: var(--mute); }
 .explorer-hint b { color: var(--mute); font-weight: 600; }
 
-/* кнопки */
+/* buttons */
 .btn {
   display: inline-flex; align-items: center; justify-content: center; gap: 6px;
   height: 26px; padding: 0 11px; border: 1px solid var(--line); border-radius: var(--radius);
@@ -183,7 +191,7 @@ body.act-expanded .act-toggle svg { transform: rotate(180deg); }
 .ibtn:disabled { opacity: .45; cursor: wait; }
 .ibtn svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 
-/* основная колонка */
+/* main column */
 .main { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .authwarn {
   padding: 6px 14px; font-size: 12px; line-height: 1.45; color: var(--text-2);
@@ -208,8 +216,8 @@ body.act-expanded .act-toggle svg { transform: rotate(180deg); }
 .infoline code { font-family: var(--mono); color: var(--text-2); }
 .infoline-right { margin-left: auto; }
 
-/* редактор: прозрачная textarea поверх подсвеченного <pre> (полное совпадение
-   шрифта/паддинга/межстрочного — иначе каретка «уедет» от текста) */
+/* editor: a transparent textarea over the highlighted <pre> (font, padding and
+   line height must match exactly, or the caret drifts away from the text) */
 .editor-wrap { flex: 1; min-height: 0; }
 .editor { height: 100%; display: flex; background: var(--bg); }
 .gutter {
@@ -241,7 +249,7 @@ body.act-expanded .act-toggle svg { transform: rotate(180deg); }
 .hl .kw { color: var(--hl-kw); font-weight: 600; }
 .hl .cmd { color: var(--hl-cmd); }
 
-/* вывод */
+/* output */
 .output {
   border-top: 1px solid var(--line); background: var(--panel);
   display: flex; flex-direction: column; flex: 0 0 auto; max-height: 200px;
@@ -267,7 +275,7 @@ body.act-expanded .act-toggle svg { transform: rotate(180deg); }
 .dot.up { background: var(--ok); }
 .dot.down { background: var(--err); }
 
-/* инструменты */
+/* tools */
 .tools-pane { flex: 1; min-height: 0; overflow: auto; padding: 16px; display: flex; flex-direction: column; gap: 14px; }
 .tool-card { background: var(--panel); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px 18px; max-width: 680px; }
 .tool-card h3 { margin: 0 0 6px; font-size: 14.5px; font-weight: 600; }
@@ -286,6 +294,8 @@ body.act-expanded .act-toggle svg { transform: rotate(180deg); }
 .tool-out input { flex: 1; margin: 0; }
 .tool-out .btn { margin: 0; flex: 0 0 auto; height: auto; }
 .tool-note { margin: 0 !important; font-size: 12px; color: var(--mute-2); }
+/* a note followed by a field label: keep them apart */
+.tool-note + label { margin-top: 14px; }
 .tool-row { display: flex; gap: 8px; flex-wrap: wrap; margin: 0 0 14px; }
 .tool-row .btn { margin: 0; }
 .tool-area { min-height: 150px; resize: vertical; line-height: 1.5; white-space: pre; overflow: auto; tab-size: 2; }
@@ -293,7 +303,7 @@ body.act-expanded .act-toggle svg { transform: rotate(180deg); }
 .tool-out-block .tool-area { margin: 0; }
 .tool-out-block .btn { margin: 0; flex: 0 0 auto; }
 
-/* заглушка вместо редактора для .mrs */
+/* placeholder instead of the editor for .mrs */
 .bin-pane { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; padding: 24px; overflow: auto; }
 .bin-card { max-width: 520px; text-align: center; }
 .bin-ico { color: var(--accent); margin: 0 0 10px; }
@@ -303,7 +313,7 @@ body.act-expanded .act-toggle svg { transform: rotate(180deg); }
 .bin-card code { font-family: var(--mono); font-size: 12px; color: var(--text-2); }
 .bin-meta { font-size: 12px !important; color: var(--mute-2) !important; }
 
-/* тост */
+/* toast */
 .toast {
   position: fixed; right: 16px; bottom: 16px; z-index: 50;
   background: var(--panel-2); border: 1px solid var(--line); border-left: 3px solid var(--mute);
@@ -314,7 +324,7 @@ body.act-expanded .act-toggle svg { transform: rotate(180deg); }
 .toast.ok { border-left-color: var(--ok); }
 .toast.err { border-left-color: var(--err); }
 
-/* диалог */
+/* dialog */
 .dlg {
   background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: var(--radius);
   padding: 18px 20px; width: min(420px, calc(100vw - 32px));
@@ -332,7 +342,7 @@ body.act-expanded .act-toggle svg { transform: rotate(180deg); }
 .dlg-err { margin: -4px 0 10px !important; color: var(--err) !important; font-size: 12px !important; }
 .dlg-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 6px; }
 
-/* меню */
+/* menu */
 .menu {
   position: fixed; z-index: 60; min-width: 230px; background: var(--panel-2);
   border: 1px solid var(--line); border-radius: var(--radius); padding: 4px;

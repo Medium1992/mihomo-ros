@@ -1,12 +1,12 @@
 <!DOCTYPE html>
-<html lang="ru">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy"
       content="default-src 'none'; script-src 'self'; style-src 'self'; font-src 'self'; img-src 'self' data:; connect-src 'self'; form-action 'none'; base-uri 'none'">
 <meta name="referrer" content="same-origin">
-<title>mihomo-ros · вход</title>
+<title data-i18n-doc="login.title">mihomo-ros · sign in</title>
 <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">
 <link rel="stylesheet" href="/assets/style.css">
 </head>
@@ -14,7 +14,7 @@
 <main class="login">
   <div class="login-host">
     <span class="login-title"><span class="login-app">mihomo-ros</span><span class="login-at"> @ </span><span id="loginHost"></span></span>
-    <button type="submit" form="loginForm" class="btn primary" id="loginBtn">Войти</button>
+    <button type="submit" form="loginForm" class="btn primary" id="loginBtn" data-i18n="login.btn">Sign in</button>
   </div>
   <form class="login-form" id="loginForm" autocomplete="on" novalidate>
     <label class="login-row" for="loginUser"><span class="login-label">login:</span>
@@ -23,8 +23,10 @@
       <input id="loginPass" name="password" type="password" autocomplete="current-password"></label>
   </form>
   <p class="login-msg" id="loginMsg" aria-live="polite"></p>
-  <p class="login-hint"><kbd>Enter</kbd> или кнопка «Войти» · <kbd>Tab</kbd> следующее поле</p>
+  <p class="login-hint"><span data-i18n-html="login.hint"></span>
+    <span class="login-lang" id="loginLang" role="group" aria-label="Language" data-i18n-aria="lang"></span></p>
 </main>
+<script src="/assets/i18n.js"></script>
 <script src="/assets/login.js"></script>
 </body>
 </html>

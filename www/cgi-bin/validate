@@ -1,6 +1,6 @@
 #!/bin/sh
 # POST raw YAML body -> validate with `mihomo -t` without applying.
-# Candidate lives in tmpfs (/dev/shm) — никаких записей на флеш при проверке.
+# Candidate lives in tmpfs (/dev/shm): no flash writes during validation.
 # Returns: { "ok": bool, "output": "..." }
 . /www/cgi-bin/_lib.sh
 . /www/cgi-bin/_guard.sh

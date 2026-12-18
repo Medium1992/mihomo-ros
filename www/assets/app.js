@@ -1,13 +1,13 @@
 /* ── mihomo-ros web UI ─────────────────────────────────────── */
-/* global ui */
+/* global ui, i18n */
 (function () {
   "use strict";
+  const t = i18n.t;
 
-  // frame-buster: X-Frame-Options busybox httpd не умеет, frame-ancestors в
-  // мета-теге CSP игнорируется. От clickjacking'а CSRF-guard не спасает.
+  // frame-buster: busybox httpd can't send X-Frame-Options, and frame-ancestors
+  // in a CSP meta tag is ignored. The CSRF guard doesn't stop clickjacking.
   if (window.top !== window.self) {
-    document.documentElement.textContent =
-      "mihomo-ros: страница не может быть открыта во фрейме";
+    document.documentElement.textContent = t("frame");
     try { window.top.location = window.self.location; } catch { /* ignore */ }
     return;
   }
@@ -20,23 +20,23 @@
   const consoleBody = $("consoleBody");
   const consoleTitle = $("consoleTitle");
 
-  /* ── мини-подсветка YAML / sh (для слоя #hl под textarea) ─── */
+  /* ── mini highlighter for YAML / sh (the #hl layer under the textarea) ─── */
   const esc = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-  // порядок групп = приоритет; на каждой позиции совпадает ровно одна
-  // YAML: строки, комментарии, ключи; bool — когда это всё значение; n — чистое
-  // целое (не часть IP/диапазона/версии, т.е. не примыкает к . - /); val —
-  // прочие скалярные значения (после "ключ: " или "- "), не начиная со списка [.
+  // group order = priority; exactly one group matches at each position.
+  // YAML: strings, comments, keys; bool when it is the whole value; n is a plain
+  // integer (not part of an IP/range/version, i.e. not next to . - /); val is
+  // any other scalar value (after "key: " or "- "), not starting a [ list.
   const YAML_RE = /(?<s>"(?:[^"\\]|\\.)*"|'(?:[^']|'')*')|(?<c>(?:^|[ \t])#[^\n]*)|(?<k>^[ \t]*(?:- )*[\w.\-/]+(?=:(?:\s|$)))|(?<b>(?<=[:-][ \t])(?:true|false|null|yes|no|on|off)(?=[ \t]*(?:#|$)))|(?<n>(?<![\w./-])\d+(?:-\d+)*(?![\w./-]))|(?<val>(?<=[:\-[,][ \t]*)[^\s,[\]]+)/gm;
-  // sh: ключевые слова = только управляющие конструкции; команды (первое слово
-  // строки, не keyword) — отдельным классом cmd. Плюс строки, переменные, комменты.
+  // sh: keywords are control constructs only; commands (the first word of a
+  // line, not a keyword) get their own cmd class. Plus strings, variables, comments.
   const SH_KW = "if|then|else|elif|fi|for|in|do|done|while|until|case|esac|function|return|break|continue|exit|select";
   const SH_RE = new RegExp(
     "(?<s>\"(?:[^\"\\\\]|\\\\.)*\"|'[^']*')" +
     "|(?<v>\\$\\{[^}]*\\}|\\$[\\w@*#?!-]+)" +
     "|(?<c>(?:^|[ \\t])#[^\\n]*)" +
     "|(?<kw>\\b(?:" + SH_KW + ")\\b)" +
-    // команда = слово в командной позиции: начало строки или после | && || ; ! ( {
-    // do/then/else; не keyword; не присваивание (за словом идёт пробел/;/&/|/)/EOL)
+    // command = a word in command position: line start or after | && || ; ! ( {
+    // do/then/else; not a keyword; not an assignment (followed by space/;/&/|/)/EOL)
     "|(?<cmd>(?<=(?:^|[|&;!({]|\\b(?:do|then|else))[ \\t]*)(?!(?:" + SH_KW + ")\\b)[A-Za-z_][\\w./-]*(?=[ \\t;&|)]|$))",
     "gm");
   function highlight(text, lang) {
@@ -49,7 +49,7 @@
       for (const g in m.groups) { if (m.groups[g] != null) { cls = g; break; } }
       out += '<span class="' + cls + '">' + esc(m[0]) + "</span>";
       last = re.lastIndex;
-      if (m.index === re.lastIndex) re.lastIndex++;   // защита от zero-length
+      if (m.index === re.lastIndex) re.lastIndex++;   // guard against zero-length matches
     }
     return out + esc(text.slice(last));
   }
@@ -62,43 +62,37 @@
     if (!hlCode) return;
     const v = code.value;
     let html = highlight(v, currentLang());
-    // textarea держит «фантомную» строку для каретки, если текст кончается \n
-    // (или пуст) — добавляем её и в слой подсветки, иначе каретка внизу уезжает
+    // the textarea keeps a "phantom" line for the caret when the text ends in \n
+    // (or is empty); add it to the highlight layer too, or the caret drifts at the bottom
     if (v === "" || v.endsWith("\n")) html += " ";
     hlCode.innerHTML = html;
-    // скроллбары textarea съедают её client-область; компенсируем это паддингом
-    // у #hl, чтобы диапазоны прокрутки совпадали (иначе каретка уезжает у краёв
-    // при горизонтальном скролле/прокрутке в самый низ)
+    // textarea scrollbars eat into its client area; compensate with padding
+    // on #hl so the scroll ranges match (otherwise the caret drifts at the edges
+    // when scrolled horizontally or all the way down)
     hl.style.paddingBottom = (16 + (code.offsetHeight - code.clientHeight)) + "px";
     hl.style.paddingRight = (18 + (code.offsetWidth - code.clientWidth)) + "px";
     hl.scrollTop = code.scrollTop; hl.scrollLeft = code.scrollLeft;
   }
 
   // resource descriptors for the file-manager views
+  // title/hint are i18n keys (a title with no key is shown as is); doc is a path in the wiki
   const RES = {
     "scripts": {
-      kind: "sh", title: "Pre-скрипты", dir: "scripts",
-      hint: "<code>/etc/mihomo/scripts/</code> · выполняются <b>до</b> старта mihomo"
-          + " · после правок нужен рестарт контейнера",
+      kind: "sh", title: "nav.pre", dir: "scripts", hint: "res.pre.hint",
       tpl: "#!/bin/sh\n# pre-start hook\n\n", newName: "10-hook.sh",
     },
     "scripts-post": {
-      kind: "sh", title: "Post-скрипты", dir: "scripts-post",
-      hint: "<code>/etc/mihomo/scripts-post/</code> · выполняются <b>после</b> старта mihomo"
-          + " · после правок нужен рестарт контейнера",
+      kind: "sh", title: "nav.post", dir: "scripts-post", hint: "res.post.hint",
       tpl: "#!/bin/sh\n# post-start hook\n\n", newName: "10-hook.sh",
     },
     "proxy-providers": {
-      kind: "prov", title: "proxy-providers", dir: "proxy-providers",
-      hint: "<code>/etc/mihomo/proxy-providers/</code> · файлы провайдеров прокси",
-      doc: "https://wiki.metacubex.one/ru/config/proxy-providers/content/",
+      kind: "prov", title: "proxy-providers", dir: "proxy-providers", hint: "res.pp.hint",
+      doc: "proxy-providers/content/",
       tpl: "proxies:\n  - \n", newName: "my-sub.yaml",
     },
     "provider-rules": {
-      kind: "prov", title: "provider-rules", dir: "provider-rules",
-      hint: "<code>/etc/mihomo/provider-rules/</code> · файлы провайдеров правил"
-          + " · готовые <code>.mrs</code> — кнопкой «загрузить»",
-      doc: "https://wiki.metacubex.one/ru/config/rule-providers/content/",
+      kind: "prov", title: "provider-rules", dir: "provider-rules", hint: "res.pr.hint",
+      doc: "rule-providers/content/",
       tpl: "payload:\n  - \n", newName: "my-rules.yaml",
     },
   };
@@ -110,77 +104,63 @@
   let curFile = null;       // selected file (resource views)
   const store = {};         // per-view buffers
 
-  // .mrs — двоичный набор правил: вместо редактора панель-заглушка,
-  // чтение/запись байтами.
+  // .mrs is a binary rule set: a placeholder panel instead of the editor,
+  // read and written as bytes.
   const isBin = (name) => /\.mrs$/i.test(name || "");
   let binMode = false;
-  let fileMeta = {};        // file -> {size, enabled} из последнего list-files
+  let fileMeta = {};        // file -> {size, enabled} from the last list-files
 
-  // yaml: ОДИН мастер-текст; редактор показывает либо весь конфиг, либо срез
-  // секции (по top-level ключу upstream). Правки среза вклеиваются обратно.
+  // yaml: ONE master text; the editor shows either the whole config or a slice
+  // of one section (by upstream top-level key). Slice edits are spliced back.
   let cfgFull = "";
-  let cfgSel = null;        // null = весь конфиг; иначе id секции (ключ)
+  let cfgSel = null;        // null = whole config; otherwise the section id (key)
   let secBefore = "", secAfter = "";
-  // разделы = top-level ключи mihomo (upstream). "general" — общие скаляры.
-  // doc — ссылка на офиц. вики metacubex; note — краткое пояснение;
-  // sample — пример (показывается в пустом разделе и в шпаргалке).
-  const DOC = "https://wiki.metacubex.one/ru/config/";
+  // sections = mihomo top-level keys (upstream). "general" holds the common scalars.
+  // doc is a path in the official metacubex wiki (base per language: i18n.docBase());
+  // label and note come from i18n "sec.<id>" / "sec.<id>.note";
+  // sample is an example (shown in an empty section and in the cheat line).
+  const DOC = "";
   const SECTIONS = [
-    { id: "general", label: "Общие", doc: DOC + "general/",
-      note: "Базовые настройки: порты, режим, лог, RESTful-API ядра (external-controller).",
+    { id: "general", doc: DOC + "general/",
       sample: "mixed-port: 7890\nmode: rule\nlog-level: info" },
-    { id: "dns", label: "DNS", doc: DOC + "dns/",
-      note: "Встроенный DNS-сервер: fake-ip, nameserver-политики, фильтры.",
+    { id: "dns", doc: DOC + "dns/",
       sample: "dns:\n  enable: true\n  enhanced-mode: fake-ip\n  nameserver:\n    - https://1.1.1.1/dns-query" },
-    { id: "sniffer", label: "Снифер", doc: DOC + "sniff/",
-      note: "Определение домена из TLS/HTTP/QUIC для маршрутизации по доменам.",
+    { id: "sniffer", doc: DOC + "sniff/",
       sample: "sniffer:\n  enable: true\n  sniff:\n    TLS:\n      ports: [443]" },
-    { id: "tun", label: "TUN", doc: DOC + "inbound/tun/",
-      note: "TUN-интерфейс для прозрачного перехвата всего трафика.",
+    { id: "tun", doc: DOC + "inbound/tun/",
       sample: "tun:\n  enable: true\n  stack: system\n  auto-route: true" },
-    { id: "hosts", label: "Hosts", doc: DOC + "dns/",
-      note: "Статические соответствия домен → IP (аналог /etc/hosts).",
+    { id: "hosts", doc: DOC + "dns/",
       sample: "hosts:\n  router.lan: 192.168.1.1" },
-    { id: "ntp", label: "NTP", doc: DOC + "ntp/",
-      note: "Встроенный NTP-клиент ядра.",
+    { id: "ntp", doc: DOC + "ntp/",
       sample: "ntp:\n  enable: true\n  server: time.apple.com\n  port: 123" },
-    { id: "proxies", label: "Прокси", doc: DOC + "proxies/",
-      note: "Прокси-серверы, заданные вручную (ss, vmess, trojan, vless…).",
+    { id: "proxies", doc: DOC + "proxies/",
       sample: "proxies:\n  - name: my-node\n    type: ss\n    server: 1.2.3.4\n    port: 8388\n    cipher: aes-256-gcm\n    password: \"pwd\"" },
-    { id: "proxy-groups", label: "Группы прокси", doc: DOC + "proxy-groups/",
-      note: "Группы выбора/балансировки: select, url-test, fallback, load-balance.",
+    { id: "proxy-groups", doc: DOC + "proxy-groups/",
       sample: "proxy-groups:\n  - name: PROXY\n    type: select\n    proxies:\n      - DIRECT" },
-    { id: "proxy-providers", label: "Провайдеры прокси", doc: DOC + "proxy-providers/",
-      note: "Внешние подписки. Скачанные файлы кладутся в proxy-providers/.",
+    { id: "proxy-providers", doc: DOC + "proxy-providers/",
       sample: "proxy-providers:\n  my-sub:\n    type: http\n    url: \"https://example.com/sub\"\n    path: ./proxy-providers/my-sub.yaml\n    interval: 3600\n    health-check:\n      enable: true\n      url: https://www.gstatic.com/generate_204\n      interval: 300" },
-    { id: "rules", label: "Правила", doc: DOC + "rules/",
-      note: "Правила маршрутизации сверху вниз; последним обычно MATCH.",
+    { id: "rules", doc: DOC + "rules/",
       sample: "rules:\n  - GEOIP,private,DIRECT,no-resolve\n  - MATCH,PROXY" },
-    { id: "rule-providers", label: "Провайдеры правил", doc: DOC + "rule-providers/",
-      note: "Внешние наборы правил (RULE-SET). Файлы — в provider-rules/.",
+    { id: "rule-providers", doc: DOC + "rule-providers/",
       sample: "rule-providers:\n  ru-bundle:\n    type: http\n    behavior: domain\n    format: mrs\n    url: \"https://example.com/ru.mrs\"\n    path: ./provider-rules/ru-bundle.mrs\n    interval: 86400" },
-    { id: "sub-rules", label: "Sub-rules", doc: DOC + "sub-rule/",
-      note: "Именованные подгруппы правил, вызываемые из rules через SUB-RULE.",
+    { id: "sub-rules", doc: DOC + "sub-rule/",
       sample: "sub-rules:\n  my-group:\n    - DOMAIN-SUFFIX,example.com,DIRECT" },
-    { id: "listeners", label: "Listeners", doc: DOC + "inbound/",
-      note: "Дополнительные входящие порты/протоколы (inbound).",
+    { id: "listeners", doc: DOC + "inbound/",
       sample: "listeners:\n  - name: http-in\n    type: http\n    port: 8080\n    listen: 0.0.0.0" },
-    { id: "profile", label: "Profile", doc: DOC + "general/",
-      note: "Сохранение выбранной ноды и fake-ip между перезапусками (cache.db).",
+    { id: "profile", doc: DOC + "general/",
       sample: "profile:\n  store-selected: true\n  store-fake-ip: true" },
-    { id: "experimental", label: "Experimental", doc: DOC + "experimental/",
-      note: "Экспериментальные опции ядра.",
+    { id: "experimental", doc: DOC + "experimental/",
       sample: "experimental:\n  quic-go-disable-gso: true" },
-    { id: "tunnels", label: "Tunnels", doc: DOC + "tunnels/",
-      note: "Статические туннели (port-forward): локальный порт → адрес через прокси.",
+    { id: "tunnels", doc: DOC + "tunnels/",
       sample: "tunnels:\n  - tcp/udp,127.0.0.1:6553,8.8.8.8:53,PROXY" },
   ];
   const BLOCK_KEYS = SECTIONS.filter((s) => s.id !== "general").map((s) => s.id);
   const secOf = (id) => SECTIONS.find((x) => x.id === id);
-  const secLabel = (id) => { const s = secOf(id); return s ? s.label : id; };
+  const secLabel = (id) => (secOf(id) ? t("sec." + id) : id);
   const secSample = (id) => { const s = secOf(id); return (s && s.sample) ? s.sample : id + ":"; };
-  const secNote = (id) => { const s = secOf(id); return s ? s.note : ""; };
-  const secDocUrl = (id) => { const s = secOf(id); return s ? s.doc : DOC; };
+  const secNote = (id) => (secOf(id) ? t("sec." + id + ".note") : "");
+  const secDocUrl = (id) => { const s = secOf(id); return i18n.docBase() + (s ? s.doc : DOC); };
+  const resTitle = (v) => t(RES[v].title);
 
   const isRes = (v) => Object.prototype.hasOwnProperty.call(RES, v);
 
@@ -205,14 +185,14 @@
       else if (multiLineSel()) indentLines();
       else document.execCommand("insertText", false, "  ");
     } else if (e.key === "Enter" && !ctrl && !e.shiftKey && !e.altKey) {
-      // автоотступ: сохраняем отступ строки; после "key:" в YAML добавляем уровень
+      // auto-indent: keep the line's indent; after "key:" in YAML add a level
       const v = code.value, p = code.selectionStart;
-      if (p !== code.selectionEnd) return;             // есть выделение — обычное поведение
+      if (p !== code.selectionEnd) return;             // there is a selection: default behavior
       const ls = v.lastIndexOf("\n", p - 1) + 1;
       const line = v.slice(ls, p);
       let indent = (line.match(/^[ \t]*/) || [""])[0];
       const body = line.slice(indent.length);
-      // в YAML после "ключ:" (без значения) углубляем на уровень
+      // in YAML after "key:" (no value) go one level deeper
       if (currentLang() === "yaml" && body !== "" && /:\s*$/.test(body)) indent += "  ";
       e.preventDefault();
       document.execCommand("insertText", false, "\n" + indent);
@@ -220,13 +200,13 @@
     else if (ctrl && e.key === "]") { e.preventDefault(); indentLines(); }
     else if (ctrl && e.key === "[") { e.preventDefault(); outdentLines(); }
   });
-  /* ── редактор: отступы и комментирование ────────────────── */
+  /* ── editor: indent and comment ─────────────────────────── */
   const multiLineSel = () =>
     code.value.slice(code.selectionStart, code.selectionEnd).indexOf("\n") >= 0;
   function selLineRange() {
     const v = code.value, s = code.selectionStart;
     let e = code.selectionEnd;
-    if (e > s && v[e - 1] === "\n") e--;                 // выделение до начала строки — её не берём
+    if (e > s && v[e - 1] === "\n") e--;                 // selection ends at a line start: skip that line
     const ls = v.lastIndexOf("\n", s - 1) + 1;
     let le = v.indexOf("\n", e); if (le === -1) le = v.length;
     return { ls, le };
@@ -236,7 +216,7 @@
     const { ls, le } = selLineRange();
     const out = fn(v.slice(ls, le).split("\n")).join("\n");
     code.setSelectionRange(ls, le);
-    document.execCommand("insertText", false, out);      // сохраняет undo и шлёт input
+    document.execCommand("insertText", false, out);      // keeps undo and fires input
     code.setSelectionRange(ls, ls + out.length);
   }
   const indentLines = () => editLines((ls) => ls.map((l) => (l === "" ? l : "  " + l)));
@@ -263,6 +243,8 @@
 
   /* ── console + toast ────────────────────────────────────── */
   function setConsole(title, text, kind) {
+    // real output from now on: i18n.apply must no longer reset it to "Loading…"
+    consoleTitle.removeAttribute("data-i18n"); consoleBody.removeAttribute("data-i18n");
     consoleTitle.textContent = title;
     consoleBody.textContent = text || "—";
     consoleBody.className = "output-body " + (kind || "muted");
@@ -272,41 +254,40 @@
     busy = b;
     document.querySelectorAll(".tabbar-actions .btn, .explorer .ibtn, .tool-card .btn")
       .forEach((el) => (el.disabled = b));
-    if (!b) syncBinButtons();   // разблокировка не должна включать «Сохранить» у .mrs
+    if (!b) syncBinButtons();   // unlocking must not enable "Save" for a .mrs
   }
-  function syncBinButtons() {          // у .mrs нечего проверять и сохранять
+  function syncBinButtons() {          // nothing to validate or save for a .mrs
     $("prvCheckBtn").disabled = binMode;
     $("prvSaveBtn").disabled = binMode;
   }
-  // сессия истекла или её нет: index.cgi покажет вход
+  // the session expired or is missing: index.cgi will show the login page
   function gotoLogin() { location.replace("/"); }
-  function authCheck(r) { if (r.status === 401) { gotoLogin(); throw new Error("нужен вход"); } return r; }
+  function authCheck(r) { if (r.status === 401) { gotoLogin(); throw new Error(t("err.needLogin")); } return r; }
   async function jsonFetch(url, opts) {
     const r = authCheck(await fetch(url, Object.assign({ cache: "no-store" }, opts)));
-    const t = await r.text();
+    const body = await r.text();
     let j;
-    try { j = JSON.parse(t); }
+    try { j = JSON.parse(body); }
     catch {
-      throw new Error("сервер вернул не JSON (HTTP " + r.status + "). "
-        + "Возможно, CGI без +x — перезапусти контейнер. "
-        + t.replace(/<[^>]*>/g, " ").trim().slice(0, 120));
+      throw new Error(t("err.notJson", { status: r.status })
+        + body.replace(/<[^>]*>/g, " ").trim().slice(0, 120));
     }
-    if (j && j.auth === false) { gotoLogin(); throw new Error("нужен вход"); }
+    if (j && j.auth === false) { gotoLogin(); throw new Error(t("err.needLogin")); }
     return j;
   }
   const txtPost = (body) => ({ method: "POST", headers: { "Content-Type": "text/plain" }, body });
 
   /* ── status badge ───────────────────────────────────────── */
-  // флаги из /cgi-bin/status (он читает реальный /etc/httpd.conf)
+  // flags from /cgi-bin/status (it reads the real /etc/httpd.conf)
   function renderAuthWarn(j) {
     const bar = $("authWarn");
     if (j && j.authOff) {
       bar.className = "authwarn";
-      bar.textContent = "Вход выключен (WEB_AUTH=off): любой в сети роутера может править конфиг и скрипты, которые выполняются от root.";
+      bar.textContent = t("warn.authOff");
       bar.hidden = false;
     } else if (j && j.authDefault) {
       bar.className = "authwarn warn";
-      bar.textContent = "Пароль панели по умолчанию (admin). Смените его: Инструменты → Хеш пароля, хеш в env WEB_PASSWORD_HASH, затем рестарт контейнера.";
+      bar.textContent = t("warn.authDefault");
       bar.hidden = false;
     } else bar.hidden = true;
   }
@@ -316,18 +297,18 @@
       const j = await jsonFetch("/cgi-bin/status");
       renderAuthWarn(j);
       $("statusDot").className = "dot " + (j.running ? "up" : "down");
-      $("statusText").textContent = j.running ? "ядро запущено" : "ядро недоступно";
-      $("status").title = (j.running ? "ядро запущено" : "ядро недоступно")
+      $("statusText").textContent = t(j.running ? "status.up" : "status.down");
+      $("status").title = t(j.running ? "status.up" : "status.down")
         + (j.version ? " · " + j.version : "") + (j.apiPort ? " · api :" + j.apiPort : "");
-      // в статусной строке только номер версии, полная строка `mihomo -v` в тултипе
+      // only the version number in the status line, the full `mihomo -v` in the tooltip
       const vm = (j.version || "").match(/v\d+(?:\.\d+)+/);
       $("version").textContent = vm ? vm[0] : (j.version || "—");
       $("version").title = j.version || "";
       const ap = $("apiPort"); ap.textContent = j.apiPort ? "api :" + j.apiPort : ""; ap.hidden = !j.apiPort;
       $("sbUser").textContent = j.user || "—";
       $("logoutBtn").hidden = !!j.authOff;
-      $("logoutBtn").title = "Выйти из панели (" + (j.user || "—") + ")";
-      // ссылка на дашборд mihomo (external-ui): тот же хост, порт API ядра
+      $("logoutBtn").title = t("nav.logoutTitleUser", { user: j.user || "—" });
+      // link to the mihomo dashboard (external-ui): same host, the core's API port
       const dash = $("mihomoUi");
       if (j.running && j.ui && j.apiPort) {
         dash.href = location.protocol + "//" + location.hostname + ":" + j.apiPort + "/ui/";
@@ -335,8 +316,8 @@
       } else dash.hidden = true;
     } catch {
       $("statusDot").className = "dot down";
-      $("statusText").textContent = "нет связи";
-      $("status").title = "нет связи с панелью";
+      $("statusText").textContent = t("status.noconn");
+      $("status").title = t("login.noconn");
       $("mihomoUi").hidden = true;
     }
   }
@@ -350,27 +331,24 @@
     try {
       const r = authCheck(await fetch("/cgi-bin/get-config", { cache: "no-store" }));
       const body = await r.text();
-      // если CGI не исполнился (нет +x, раздача статикой), тут будет текст
-      // скрипта или страница ошибки — в редактор такое не пускаем
-      if (!r.ok) throw new Error("get-config вернул HTTP " + r.status);
-      if (/^#!\s*\/|^<(!doctype|html)/i.test(body.trim())) {
-        throw new Error("вместо конфига пришёл не YAML (скрипт или страница ошибки) — "
-          + "похоже, CGI не исполняется: проверь +x и перезапусти контейнер");
-      }
-      // нормализуем хвост: один завершающий перевод строки, без пустых строк
+      // if the CGI didn't run (no +x, served as static), this is the script text
+      // or an error page; don't let that into the editor
+      if (!r.ok) throw new Error(t("err.http", { what: "get-config", status: r.status }));
+      if (/^#!\s*\/|^<(!doctype|html)/i.test(body.trim())) throw new Error(t("err.notYaml"));
+      // normalize the tail: one final newline, no trailing blank lines
       cfgFull = body.replace(/[ \t\r\n]+$/, "") + "\n";
       setDirty(false);
       buildSectionList();
       if (cfgSel !== null && sectionPresent(cfgSel)) selectSection(cfgSel);
       else selectWhole();
-      setConsole("Вывод", "Конфиг загружен. Слева — разделы одного файла.", "muted");
-    } catch (e) { setConsole("Ошибка", "Не удалось загрузить конфиг: " + e, "err"); }
+      setConsole(t("out.title"), t("cfg.loaded"), "muted");
+    } catch (e) { setConsole(t("title.error"), t("cfg.loadFail") + e, "err"); }
   }
 
-  // top-level ключи (колонка 0) с их блоками. Ведущие пустые строки и
-  // комментарии В КОЛОНКЕ 0 прикрепляются к следующему ключу. Отступленные
-  // строки (в т.ч. закомментированные `  # …`) — это содержимое предыдущего
-  // блока и остаются с ним.
+  // top-level keys (column 0) with their blocks. Leading blank lines and
+  // comments IN COLUMN 0 attach to the next key. Indented lines (including
+  // commented-out `  # …`) are content of the previous block and stay
+  // with it.
   function topEntries(text) {
     const lines = text.split("\n");
     const off = []; let o = 0;
@@ -388,19 +366,19 @@
     return entries;
   }
   const sliceTrim = (e) => cfgFull.slice(e.start, e.end).replace(/^\n+/, "").replace(/\n+$/, "");
-  // {start,end} блок-секции (один top-level ключ) или null, если отсутствует
+  // {start,end} of a block section (one top-level key), or null if absent
   function blockRange(id) {
     const e = topEntries(cfgFull).find((x) => x.key === id);
     return e ? { start: e.start, end: e.end } : null;
   }
-  // «Общее» = ВСЕ top-level ключи, не относящиеся к другим вкладкам
-  // (даже разбросанные по файлу), их тексты собираются вместе.
+  // "General" = ALL top-level keys that don't belong to other tabs
+  // (even scattered across the file); their texts are gathered together.
   const generalEntries = () => topEntries(cfgFull).filter((e) => !BLOCK_KEYS.includes(e.key));
   const generalText = () => generalEntries().map(sliceTrim).filter(Boolean).join("\n");
   const sectionPresent = (id) =>
     id === "general" ? generalEntries().length > 0 : blockRange(id) !== null;
-  // пересобрать мастер-текст из отредактированного «Общего»: общие скаляры
-  // сверху, затем блок-секции в прежнем порядке, по одной пустой строке между.
+  // rebuild the master text from the edited "General": common scalars on
+  // top, then block sections in their previous order, one blank line between.
   function rebuildFromGeneral(body) {
     const blocks = topEntries(cfgFull).filter((e) => BLOCK_KEYS.includes(e.key)).map(sliceTrim);
     const parts = [];
@@ -415,7 +393,8 @@
     const whole = document.createElement("li");
     whole.className = "file-item sec-whole" + (cfgSel === null ? " sel" : "");
     whole.dataset.sec = "whole";
-    whole.innerHTML = '<span class="file-name">Весь конфиг</span>';
+    whole.innerHTML = '<span class="file-name"></span>';
+    whole.querySelector(".file-name").textContent = t("ex.whole");
     whole.addEventListener("click", selectWhole);
     ul.appendChild(whole);
     const sep = document.createElement("li"); sep.className = "files-sep"; ul.appendChild(sep);
@@ -424,20 +403,21 @@
       const li = document.createElement("li");
       li.className = "file-item" + (present ? "" : " absent") + (cfgSel === s.id ? " sel" : "");
       li.dataset.sec = s.id;
-      li.innerHTML = '<span class="file-name"></span><span class="file-tag">' + (present ? "" : "пусто") + "</span>";
-      li.querySelector(".file-name").textContent = s.label;
+      li.innerHTML = '<span class="file-name"></span><span class="file-tag"></span>';
+      li.querySelector(".file-name").textContent = secLabel(s.id);
+      li.querySelector(".file-tag").textContent = present ? "" : t("ex.empty");
       li.addEventListener("click", () => selectSection(s.id));
       ul.appendChild(li);
     });
   }
-  // обновить метки «пусто» слева без перестройки списка (вызывается на каждый ввод)
+  // update the "empty" tags on the left without rebuilding the list (runs on every input)
   function refreshSectionPresence() {
     document.querySelectorAll("#filesList .file-item[data-sec]").forEach((li) => {
       const id = li.dataset.sec;
       if (id === "whole") return;
       const present = sectionPresent(id);
       li.classList.toggle("absent", !present);
-      li.querySelector(".file-tag").textContent = present ? "" : "пусто";
+      li.querySelector(".file-tag").textContent = present ? "" : t("ex.empty");
     });
   }
   function markYamlSel() {
@@ -445,13 +425,13 @@
     document.querySelectorAll("#filesList .file-item")
       .forEach((li) => li.classList.toggle("sel", li.dataset.sec === cur));
   }
-  // строка-шпаргалка над редактором: примечание + ссылка на доку mihomo
+  // cheat line above the editor: a note + a link to the mihomo docs
   function renderSecDoc(id) {
     const bar = $("secDoc");
     if (!bar) return;
     if (id === null) {
-      $("secDocNote").textContent = "Весь конфиг одним файлом. Слева — навигация по разделам.";
-      $("secDocLink").href = DOC;
+      $("secDocNote").textContent = t("doc.whole");
+      $("secDocLink").href = i18n.docBase();
     } else {
       $("secDocNote").textContent = secNote(id);
       $("secDocLink").href = secDocUrl(id);
@@ -466,25 +446,24 @@
     renderSecDoc(null);
     markYamlSel();
   }
-  const placeholderFor = (id) => "# раздел «" + secLabel(id) + "» пуст\n"
-    + "# чтобы заполнить, начните со строки:\n" + secSample(id);
+  const placeholderFor = (id) => t("sec.placeholder", { name: secLabel(id) }) + secSample(id);
   function selectSection(id) {
     cfgSel = id;
     code.placeholder = "";
     if (id === "general") {
-      // «Общее» собирается из всех не-блочных ключей; склейка — rebuildFromGeneral
-      const t = generalText();
-      code.value = t;
-      if (!t) code.placeholder = placeholderFor(id);
+      // "General" is assembled from all non-block keys; splicing is rebuildFromGeneral
+      const gt = generalText();
+      code.value = gt;
+      if (!gt) code.placeholder = placeholderFor(id);
     } else {
       const r = blockRange(id);
       if (r) {
         secBefore = cfgFull.slice(0, r.start);
         secAfter = cfgFull.slice(r.end);
-        // ведущую пустую строку-разделитель не показываем (она в модели, не в виде)
+        // don't show the leading blank separator line (it is in the model, not the view)
         code.value = cfgFull.slice(r.start, r.end).replace(/^\n+/, "");
       } else {
-        // раздела нет: пусто, ввод допишется в конец общего конфига
+        // section is absent: empty, input will be appended to the end of the config
         secBefore = cfgFull.endsWith("\n") ? cfgFull : cfgFull + "\n";
         secAfter = "";
         code.value = "";
@@ -496,10 +475,10 @@
     renderSecDoc(id);
     markYamlSel();
   }
-  // вклеиваем отредактированный срез обратно в мастер-текст с нормализацией
-  // границ: ровно одна пустая строка между секциями, один \n в конце. Это
-  // не даёт «съесть» разделитель и склеить секцию с соседней при правке
-  // последней строки.
+  // splice the edited slice back into the master text, normalizing the
+  // borders: exactly one blank line between sections, one \n at the end. This
+  // keeps an edit of the last line from "eating" the separator and gluing
+  // the section to its neighbor.
   function spliceSection(body) {
     const before = secBefore.replace(/\n+$/, "");
     const after = secAfter.replace(/^\n+/, "");
@@ -513,41 +492,37 @@
 
   async function validate() {
     if (busy) return;
-    setBusy(true); setConsole("Проверка…", "Запускаю mihomo -t (весь конфиг) …", "muted");
+    setBusy(true); setConsole(t("v.checking"), t("v.runT"), "muted");
     try {
       const j = await jsonFetch("/cgi-bin/validate", txtPost(cfgFull));
-      if (j.ok) { setConsole("Проверка пройдена", j.output || "Конфиг валиден ✓", "ok"); showToast("Конфиг валиден ✓", "ok"); }
-      else { setConsole("Ошибка валидации", j.output || "unknown error", "err"); showToast("Конфиг невалиден ✗", "err"); }
-    } catch (e) { setConsole("Ошибка", String(e), "err"); }
+      if (j.ok) { setConsole(t("v.passed"), j.output || t("v.cfgValid"), "ok"); showToast(t("v.cfgValid"), "ok"); }
+      else { setConsole(t("v.failed"), j.output || "unknown error", "err"); showToast(t("v.cfgInvalid"), "err"); }
+    } catch (e) { setConsole(t("title.error"), String(e), "err"); }
     finally { setBusy(false); }
   }
   async function apply(force) {
     if (busy) return;
     const hard = force === true;
     setBusy(true);
-    setConsole("Применение…", hard
-      ? "Проверка и ПОЛНАЯ перезагрузка (порты/листенеры/TUN)…"
-      : "Проверка и мягкое горячее обновление ядра…", "muted");
+    setConsole(t("a.applying"), t(hard ? "a.fullRun" : "a.softRun"), "muted");
     try {
       const j = await jsonFetch("/cgi-bin/save-config?force=" + (hard ? "true" : "false"), txtPost(cfgFull));
       if (j.ok) {
         setDirty(false);
         if (j.stage === "restart") {
-          // сменили external-controller/secret -> ядро перезапускается супервизором
-          setConsole("Ядро перезапускается", j.output || "Перезапуск ядра…", "ok");
-          showToast("Ядро перезапускается…", "ok");
-          [3000, 6000, 9000].forEach((t) => setTimeout(refreshStatus, t));
+          // external-controller/secret changed -> the supervisor restarts the core
+          setConsole(t("a.restartTitle"), j.output || t("a.restarting"), "ok");
+          showToast(t("a.restartToast"), "ok");
+          [3000, 6000, 9000].forEach((ms) => setTimeout(refreshStatus, ms));
         } else {
-          setConsole("Применено", hard
-            ? "Конфиг сохранён, выполнена полная перезагрузка ✓"
-            : "Конфиг сохранён и мягко применён ✓", "ok");
-          showToast("Конфиг применён ✓", "ok"); refreshStatus();
+          setConsole(t("a.applied"), t(hard ? "a.fullDone" : "a.softDone"), "ok");
+          showToast(t("a.toast"), "ok"); refreshStatus();
         }
       } else {
-        const stage = j.stage === "apply" ? "Сохранён, но перезагрузка не удалась" : "Ошибка валидации";
+        const stage = t(j.stage === "apply" ? "a.reloadFail" : "v.failed");
         setConsole(stage, j.output || "unknown error", "err"); showToast(stage, "err");
       }
-    } catch (e) { setConsole("Ошибка", String(e), "err"); }
+    } catch (e) { setConsole(t("title.error"), String(e), "err"); }
     finally { setBusy(false); }
   }
 
@@ -561,14 +536,18 @@
     fileMeta = {};
     list.forEach((it) => { fileMeta[it.file] = { size: it.size, enabled: it.enabled }; });
     const ul = $("filesList"); ul.innerHTML = "";
-    if (!list.length) ul.innerHTML = '<li class="files-empty">пусто · создай файл</li>';
+    if (!list.length) {
+      const li = document.createElement("li");
+      li.className = "files-empty"; li.textContent = t("ex.noFiles"); ul.appendChild(li);
+    }
     list.forEach((it) => {
       const li = document.createElement("li");
       li.className = "file-item" + (it.enabled ? "" : " off") + (it.file === curFile ? " sel" : "");
       li.dataset.file = it.file;
       li.innerHTML = '<span class="file-dot"></span><span class="file-name"></span>'
-        + '<span class="file-tag">' + (it.enabled ? "" : "выкл") + "</span>";
+        + '<span class="file-tag"></span>';
       li.querySelector(".file-name").textContent = it.name;
+      li.querySelector(".file-tag").textContent = it.enabled ? "" : t("ex.off");
       li.addEventListener("click", () => openFile(it.file));
       ul.appendChild(li);
     });
@@ -578,117 +557,114 @@
       .forEach((li) => li.classList.toggle("sel", li.dataset.file === curFile));
   }
 
-  function setBinMode(on, file) {      // редактор <-> панель двоичного файла
+  function setBinMode(on, file) {      // editor <-> binary file panel
     binMode = on;
     $("editorWrap").hidden = on;
     $("binPane").hidden = !on;
     if (on) {
       const sz = (fileMeta[file] || {}).size;
       $("binName").textContent = file;
-      $("binSize").textContent = sz != null ? fmtSize(sz) : "размер неизвестен";
+      $("binSize").textContent = sz != null ? fmtSize(sz) : t("bin.sizeUnknown");
     }
     syncBinButtons();
   }
-  const fmtSize = (n) => n < 1024 ? n + " Б"
-    : n < 1024 * 1024 ? (n / 1024).toFixed(1) + " КиБ"
-    : (n / 1048576).toFixed(2) + " МиБ";
+  const fmtSize = (n) => n < 1024 ? n + " " + t("size.b")
+    : n < 1024 * 1024 ? (n / 1024).toFixed(1) + " " + t("size.kib")
+    : (n / 1048576).toFixed(2) + " " + t("size.mib");
 
   async function openFile(file) {
     if (dirty && curFile && curFile !== file &&
-        !(await ui.confirm({ title: "Изменения не сохранены", text: "Открыть другой файл и потерять правки?", okText: "Открыть", danger: true }))) return;
+        !(await ui.confirm({ title: t("dirty.title"), text: t("dirty.openOther"), okText: t("btn.open"), danger: true }))) return;
     if (isBin(file)) {
       curFile = file; setDirty(false);
       setBinMode(true, file);
       $("cfgPath").textContent = res().dir + "/" + file;
       setResPath(file); markSel();
-      setConsole("Двоичный файл", file + " — редактирование недоступно, "
-        + "доступны скачивание, замена и удаление.", "muted");
+      setConsole(t("bin.title"), t("bin.console", { file }), "muted");
       return;
     }
     setBinMode(false);
     try {
       const r = authCheck(await fetch("/cgi-bin/get-file?" + qs("&name=" + encodeURIComponent(file)), { cache: "no-store" }));
-      if (!r.ok) throw new Error("get-file вернул HTTP " + r.status);
+      if (!r.ok) throw new Error(t("err.http", { what: "get-file", status: r.status }));
       code.value = await r.text();
       curFile = file; setDirty(false); renderGutter();
       $("cfgPath").textContent = res().dir + "/" + file;
       setResPath(file);
-      setConsole("Файл", file, "muted"); markSel();
-    } catch (e) { setConsole("Ошибка", String(e), "err"); }
+      setConsole(t("f.title"), file, "muted"); markSel();
+    } catch (e) { setConsole(t("title.error"), String(e), "err"); }
   }
 
   async function saveFile() {
     if (busy) return;
-    if (!curFile) { showToast("Сначала создай или выбери файл", "err"); return; }
+    if (!curFile) { showToast(t("f.pickFirst"), "err"); return; }
     setBusy(true);
     try {
       const j = await jsonFetch("/cgi-bin/save-file?" + qs("&name=" + encodeURIComponent(curFile)), txtPost(code.value));
       if (j.ok) {
         setDirty(false); $("cfgPath").textContent = res().dir + "/" + curFile;
-        setConsole("Сохранено", curFile, "ok"); showToast("Сохранено ✓", "ok"); loadFileList();
+        setConsole(t("f.saved"), curFile, "ok"); showToast(t("f.savedToast"), "ok"); loadFileList();
       }
-      else { setConsole("Ошибка", j.output || "unknown", "err"); showToast("Не сохранено ✗", "err"); }
-    } catch (e) { setConsole("Ошибка", String(e), "err"); }
+      else { setConsole(t("title.error"), j.output || "unknown", "err"); showToast(t("f.notSaved"), "err"); }
+    } catch (e) { setConsole(t("title.error"), String(e), "err"); }
     finally { setBusy(false); }
   }
 
   async function validateFile() {
     if (busy) return;
-    if (!curFile) { showToast("Выбери или создай файл", "err"); return; }
+    if (!curFile) { showToast(t("f.pick"), "err"); return; }
     setBusy(true);
-    setConsole("Проверка…", res().kind === "sh" ? "Запускаю sh -n …" : "Проверяю через mihomo …", "muted");
+    setConsole(t("v.checking"), t(res().kind === "sh" ? "f.runSh" : "f.runMihomo"), "muted");
     try {
       const j = await jsonFetch("/cgi-bin/validate-file?" + qs("&name=" + encodeURIComponent(curFile)), txtPost(code.value));
-      if (j.ok) { setConsole("Проверка пройдена", j.output || "OK ✓", "ok"); showToast("Проверка пройдена ✓", "ok"); }
-      else { setConsole("Ошибка проверки", j.output || "unknown error", "err"); showToast("Не прошло ✗", "err"); }
-    } catch (e) { setConsole("Ошибка", String(e), "err"); }
+      if (j.ok) { setConsole(t("v.passed"), j.output || "OK ✓", "ok"); showToast(t("v.passedToast"), "ok"); }
+      else { setConsole(t("f.checkFailed"), j.output || "unknown error", "err"); showToast(t("f.notPassed"), "err"); }
+    } catch (e) { setConsole(t("title.error"), String(e), "err"); }
     finally { setBusy(false); }
   }
 
   async function toggleFile() {
-    if (busy || !curFile) { if (!curFile) showToast("Выбери скрипт", "err"); return; }
+    if (busy || !curFile) { if (!curFile) showToast(t("f.pickScript"), "err"); return; }
     setBusy(true);
     try {
       const j = await jsonFetch("/cgi-bin/toggle-file?" + qs("&name=" + encodeURIComponent(curFile)), { method: "POST" });
       if (j.ok) {
         curFile = j.file;
-        setConsole("Скрипт", (j.enabled ? "включён: " : "выключен: ") + j.file, "ok");
-        showToast(j.enabled ? "Включён ✓" : "Выключен", "ok");
+        setConsole(t("f.script"), t(j.enabled ? "f.enabledFile" : "f.disabledFile", { file: j.file }), "ok");
+        showToast(t(j.enabled ? "f.enabled" : "f.disabled"), "ok");
         $("cfgPath").textContent = res().dir + "/" + j.file;
         loadFileList();
-      } else { setConsole("Ошибка", j.output || "unknown", "err"); }
-    } catch (e) { setConsole("Ошибка", String(e), "err"); }
+      } else { setConsole(t("title.error"), j.output || "unknown", "err"); }
+    } catch (e) { setConsole(t("title.error"), String(e), "err"); }
     finally { setBusy(false); }
   }
 
   async function deleteFile() {
-    if (busy || !curFile) { if (!curFile) showToast("Выбери файл", "err"); return; }
-    if (!(await ui.confirm({ title: "Удалить " + curFile + "?", text: "Файл будет удалён с диска контейнера.", okText: "Удалить", danger: true }))) return;
+    if (busy || !curFile) { if (!curFile) showToast(t("f.pickFile"), "err"); return; }
+    if (!(await ui.confirm({ title: t("f.delTitle", { file: curFile }), text: t("f.delText"), okText: t("btn.delete"), danger: true }))) return;
     setBusy(true);
     try {
       const j = await jsonFetch("/cgi-bin/delete-file?" + qs("&name=" + encodeURIComponent(curFile)), { method: "POST" });
       if (j.ok) {
-        showToast("Удалён", "ok");
+        showToast(t("f.deleted"), "ok");
         setBinMode(false);
         curFile = null; code.value = ""; setDirty(false); renderGutter();
-        $("cfgPath").textContent = "файл не выбран"; setResPath(null);
-        setConsole("Вывод", "Файл удалён.", "muted"); loadFileList();
-      } else { setConsole("Ошибка", j.output || "unknown", "err"); }
-    } catch (e) { setConsole("Ошибка", String(e), "err"); }
+        $("cfgPath").textContent = t("f.noFile"); setResPath(null);
+        setConsole(t("out.title"), t("f.deletedOut"), "muted"); loadFileList();
+      } else { setConsole(t("title.error"), j.output || "unknown", "err"); }
+    } catch (e) { setConsole(t("title.error"), String(e), "err"); }
     finally { setBusy(false); }
   }
 
   async function newFile() {
     const r = res();
-    const name0 = await ui.prompt({ title: "Новый файл", label: "Имя файла", value: r.newName, okText: "Создать",
-      validate: (v) => /^[A-Za-z0-9._-]+$/.test(v.trim()) ? "" : "Только латиница, цифры, точка, дефис и подчёркивание" });
+    const name0 = await ui.prompt({ title: t("f.newTitle"), label: t("f.nameLabel"), value: r.newName, okText: t("btn.create"),
+      validate: (v) => /^[A-Za-z0-9._-]+$/.test(v.trim()) ? "" : t("f.nameRule") });
     if (name0 === null) return;
     let name = name0.trim();
     if (isBin(name)) {
-      setConsole("Так не получится", ".mrs — двоичный формат, вручную его не создать. "
-        + "Готовый файл залей кнопкой «загрузить», либо укажи в конфиге "
-        + "rule-provider с format: mrs и url — mihomo скачает его сам.", "err");
-      showToast(".mrs нужно загрузить файлом", "err");
+      setConsole(t("f.mrsNoTitle"), t("f.mrsNo"), "err");
+      showToast(t("f.mrsNoToast"), "err");
       return;
     }
     if (r.kind === "sh" && !/\.sh$/.test(name)) name += ".sh";
@@ -696,12 +672,12 @@
     curFile = name;
     code.value = r.tpl;
     setDirty(true); renderGutter();
-    $("cfgPath").textContent = r.dir + "/" + name + " (не сохранён)";
+    $("cfgPath").textContent = r.dir + "/" + name + t("f.unsaved");
     setResPath(name);
-    setConsole("Новый файл", "Отредактируй и нажми «Сохранить».", "muted");
+    setConsole(t("f.newTitle"), t("f.newOut"), "muted");
     code.focus();
   }
-  // строка с путём для вставки в конфиг (только proxy-providers / provider-rules)
+  // the path line to paste into the config (proxy-providers / provider-rules only)
   function setResPath(file) {
     const bar = $("resPath");
     if (isRes(view) && RES[view].kind === "prov" && file) {
@@ -712,8 +688,8 @@
     }
   }
 
-  /* ════════════════ импорт / экспорт ════════════════ */
-  // Отдельные файлы — целиком на клиенте, через существующие эндпоинты.
+  /* ════════════════ import / export ════════════════ */
+  // Single files are handled entirely on the client, via the existing endpoints.
 
   function saveBlob(name, blob) {
     const url = URL.createObjectURL(blob);
@@ -725,38 +701,38 @@
   const saveText = (name, text, mime) =>
     saveBlob(name, new Blob([text], { type: (mime || "text/plain") + ";charset=utf-8" }));
 
-  // один <input type="file"> на все импорты: перед клике вешаем обработчик
+  // one <input type="file"> for all imports: attach the handler before the click
   function pickFile(accept, onText, asBinary) {
     const inp = $("filePick");
     inp.accept = accept || "";
-    inp.value = "";                       // иначе повторный выбор того же файла молчит
+    inp.value = "";                       // otherwise picking the same file again does nothing
     inp.onchange = () => {
       const f = inp.files && inp.files[0];
       if (!f) return;
       const fr = new FileReader();
       fr.onload = () => onText(fr.result, f.name);
-      fr.onerror = () => showToast("Не удалось прочитать файл", "err");
+      fr.onerror = () => showToast(t("f.readFail"), "err");
       if (asBinary) fr.readAsArrayBuffer(f); else fr.readAsText(f);
     };
     inp.click();
   }
 
-  // ── один файл ──
+  // ── a single file ──
   function downloadCurrent() {
     if (view === "yaml") {
-      // редактор может показывать срез секции — отдаём мастер-текст
+      // the editor may show a section slice; download the master text
       saveText("config.yaml", cfgFull, "text/yaml");
-      showToast("config.yaml скачан", "ok");
+      showToast(t("dl.done", { file: "config.yaml" }), "ok");
       return;
     }
-    if (!isRes(view)) { showToast("Тут нечего скачивать", "err"); return; }
-    if (!curFile) { showToast("Сначала выбери файл", "err"); return; }
+    if (!isRes(view)) { showToast(t("dl.nothing"), "err"); return; }
+    if (!curFile) { showToast(t("dl.pickFirst"), "err"); return; }
     if (binMode) { downloadBinary(curFile); return; }
     saveText(curFile, code.value);
-    showToast(curFile + " скачан", "ok");
+    showToast(t("dl.done", { file: curFile }), "ok");
   }
 
-  // блобом: через .text() двоичное содержимое испортится
+  // as a blob: .text() would corrupt binary content
   async function downloadBinary(file) {
     setBusy(true);
     try {
@@ -764,47 +740,45 @@
         { cache: "no-store" }));
       if (!r.ok) throw new Error("HTTP " + r.status);
       saveBlob(file, await r.blob());
-      showToast(file + " скачан", "ok");
-    } catch (e) { setConsole("Ошибка", String(e), "err"); showToast("Не скачалось", "err"); }
+      showToast(t("dl.done", { file }), "ok");
+    } catch (e) { setConsole(t("title.error"), String(e), "err"); showToast(t("dl.fail"), "err"); }
     finally { setBusy(false); }
   }
 
   function uploadCurrent() {
     if (view === "yaml") {
       pickFile(".yaml,.yml,text/*", async (text) => {
-        if (dirty && !(await ui.confirm({ title: "Изменения не сохранены", text: "Заменить содержимое редактора файлом с диска?", okText: "Заменить", danger: true }))) return;
+        if (dirty && !(await ui.confirm({ title: t("dirty.title"), text: t("dirty.replace"), okText: t("btn.replace"), danger: true }))) return;
         cfgFull = String(text).replace(/\r\n/g, "\n").replace(/[ \t\r\n]+$/, "") + "\n";
         setDirty(true);
         buildSectionList(); selectWhole();
-        setConsole("Файл загружен", "Содержимое подставлено в редактор, но НЕ сохранено. "
-          + "Нажми «Проверить», затем «Применить».", "muted");
-        showToast("Загружено в редактор", "ok");
+        setConsole(t("up.loadedTitle"), t("up.cfgLoaded"), "muted");
+        showToast(t("up.toast"), "ok");
       });
       return;
     }
-    if (!isRes(view)) { showToast("Тут нечего загружать", "err"); return; }
-    // читаем байтами: текст декодируем сами, .mrs остаётся как есть
+    if (!isRes(view)) { showToast(t("up.nothing"), "err"); return; }
+    // read as bytes: decode text ourselves, a .mrs stays as is
     pickFile("", async (buf, fname) => {
       const name = fname.trim();
       if (!nameOkFor(view, name)) {
-        showToast("Недопустимое имя или расширение для этого раздела", "err"); return;
+        showToast(t("up.badName"), "err"); return;
       }
       if (isBin(name)) { await uploadBinary(name, buf); return; }
-      if (dirty && !(await ui.confirm({ title: "Изменения не сохранены", text: "Заменить содержимое редактора файлом с диска?", okText: "Заменить", danger: true }))) return;
+      if (dirty && !(await ui.confirm({ title: t("dirty.title"), text: t("dirty.replace"), okText: t("btn.replace"), danger: true }))) return;
       setBinMode(false);
       curFile = name;
       code.value = new TextDecoder().decode(buf).replace(/\r\n/g, "\n");
       setDirty(true); renderGutter(); setResPath(name); markSel();
-      $("cfgPath").textContent = res().dir + "/" + name + " (не сохранён)";
-      setConsole("Файл загружен", name + " подставлен в редактор, но НЕ сохранён. "
-        + "Нажми «Сохранить».", "muted");
-      showToast("Загружено в редактор", "ok");
+      $("cfgPath").textContent = res().dir + "/" + name + t("f.unsaved");
+      setConsole(t("up.loadedTitle"), t("up.fileLoaded", { file: name }), "muted");
+      showToast(t("up.toast"), "ok");
     }, true);
   }
 
-  // в редактор не положить, поэтому пишем сразу — «Сохранить» для него нет
+  // can't go into the editor, so it is written right away; there is no "Save" for it
   async function uploadBinary(name, buf) {
-    if (!(await ui.confirm({ title: "Записать " + name + "?", text: fmtSize(buf.byteLength) + " в " + res().dir + "/. Файл с таким именем будет перезаписан.", okText: "Записать" }))) return;
+    if (!(await ui.confirm({ title: t("ub.title", { file: name }), text: t("ub.text", { size: fmtSize(buf.byteLength), dir: res().dir }), okText: t("ub.ok") }))) return;
     setBusy(true);
     try {
       const j = await jsonFetch("/cgi-bin/save-file?" + qs("&name=" + encodeURIComponent(name)), {
@@ -812,20 +786,19 @@
         headers: { "Content-Type": "application/octet-stream" },
         body: buf,
       });
-      if (!j.ok) { setConsole("Ошибка", j.output || "unknown", "err"); showToast("Не записан", "err"); return; }
+      if (!j.ok) { setConsole(t("title.error"), j.output || "unknown", "err"); showToast(t("ub.fail"), "err"); return; }
       setDirty(false); curFile = name;
       await loadFileList();
       setBinMode(true, name);
       $("cfgPath").textContent = res().dir + "/" + name;
       setResPath(name); markSel();
-      setConsole("Записан", name + " — " + fmtSize(buf.byteLength)
-        + ". Путь для конфига указан над панелью.", "ok");
-      showToast("Записан ✓", "ok");
-    } catch (e) { setConsole("Ошибка", String(e), "err"); showToast(String(e), "err"); }
+      setConsole(t("ub.doneTitle"), t("ub.done", { file: name, size: fmtSize(buf.byteLength) }), "ok");
+      showToast(t("ub.toast"), "ok");
+    } catch (e) { setConsole(t("title.error"), String(e), "err"); showToast(String(e), "err"); }
     finally { setBusy(false); }
   }
 
-  // зеркало серверного whitelist'а; решает всё равно сервер
+  // mirror of the server whitelist; the server still has the final say
   function nameOkFor(dirKey, name) {
     if (!isRes(dirKey)) return false;
     if (!/^[A-Za-z0-9._-]+$/.test(name) || name.charAt(0) === ".") return false;
@@ -834,12 +807,12 @@
       : /\.(yaml|yml|list|txt|mrs)$/.test(name);
   }
 
-  // ── бэкап целиком ──
+  // ── full backup ──
   const BK_DIRS = Object.keys(RES);
   const bkLog = (text) => { const el = $("backupLog"); if (el) el.value = text; };
   const stamp = () => new Date().toISOString().slice(0, 10);
 
-  // порциями: String.fromCharCode на большом массиве кладёт стек
+  // in chunks: String.fromCharCode on a large array blows the stack
   function b64FromBuf(buf) {
     const b = new Uint8Array(buf);
     let s = "";
@@ -855,9 +828,9 @@
     return out;
   }
 
-  // текст — строкой, .mrs — {encoding:"base64",data:…}
+  // text as a string, .mrs as {encoding:"base64",data:…}
   async function exportJson() {
-    setBusy(true); bkLog("Собираю бандл…");
+    setBusy(true); bkLog(t("bk.collecting"));
     try {
       const files = {};
       let bin = 0;
@@ -884,10 +857,9 @@
       };
       saveText("mihomo-ros-backup-" + stamp() + ".json",
         JSON.stringify(bundle, null, 2), "application/json");
-      bkLog("Готово. Файлов в бандле: " + Object.keys(files).length
-        + (bin ? " (из них двоичных .mrs в base64: " + bin + ")" : ""));
-      showToast("Бандл скачан ✓", "ok");
-    } catch (e) { bkLog("Ошибка: " + e); showToast("Не удалось собрать бандл", "err"); }
+      bkLog(t("bk.jsonDone", { n: Object.keys(files).length }) + (bin ? t("bk.jsonBin", { n: bin }) : ""));
+      showToast(t("bk.jsonToast"), "ok");
+    } catch (e) { bkLog(t("bk.errPrefix") + e); showToast(t("bk.jsonFail"), "err"); }
     finally { setBusy(false); }
   }
 
@@ -895,23 +867,23 @@
     pickFile(".json,application/json", async (text) => {
       let bundle;
       try { bundle = JSON.parse(String(text)); }
-      catch { bkLog("Это не JSON."); showToast("Не JSON", "err"); return; }
+      catch { bkLog(t("bk.notJson")); showToast(t("bk.notJsonToast"), "err"); return; }
       if (!bundle || bundle.format !== "mihomo-ros-backup" || !bundle.files) {
-        bkLog("Не похоже на бандл mihomo-ros (нет format/files)."); showToast("Не тот формат", "err"); return;
+        bkLog(t("bk.notBundle")); showToast(t("bk.wrongFormat"), "err"); return;
       }
       const paths = Object.keys(bundle.files);
-      if (!(await ui.confirm({ title: "Восстановить " + paths.length + " файлов из бандла?", text: "Файлы с такими же именами будут перезаписаны.", okText: "Восстановить", danger: true }))) return;
+      if (!(await ui.confirm({ title: t("bk.restoreN", { n: paths.length }), text: t("bk.overwrite"), okText: t("btn.restore"), danger: true }))) return;
 
       setBusy(true);
       const lines = [];
       let written = 0, skipped = 0;
       try {
-        // config.yaml последним: save-config применяет его поверх новых провайдеров
+        // config.yaml last: save-config applies it on top of the new providers
         for (const p of paths.filter((x) => x !== "config.yaml")) {
           const i = p.indexOf("/");
           const dir = i < 0 ? "" : p.slice(0, i);
           const name = i < 0 ? p : p.slice(i + 1);
-          if (!nameOkFor(dir, name)) { skipped++; lines.push("пропущен " + p + " (не проходит whitelist)"); continue; }
+          if (!nameOkFor(dir, name)) { skipped++; lines.push(t("bk.skipWl", { p })); continue; }
           const v = bundle.files[p];
           let opts;
           if (v && typeof v === "object" && v.encoding === "base64") {
@@ -920,57 +892,57 @@
           } else if (typeof v === "string") {
             opts = txtPost(v);
           } else {
-            skipped++; lines.push("пропущен " + p + " (непонятное содержимое)"); continue;
+            skipped++; lines.push(t("bk.skipBad", { p })); continue;
           }
           const j = await jsonFetch("/cgi-bin/save-file?dir=" + encodeURIComponent(dir)
             + "&name=" + encodeURIComponent(name), opts);
-          if (j.ok) { written++; } else { skipped++; lines.push("не записан " + p + ": " + (j.output || "?")); }
+          if (j.ok) { written++; } else { skipped++; lines.push(t("bk.notWritten", { p, msg: j.output || "?" })); }
         }
         if (typeof bundle.files["config.yaml"] === "string") {
           const j = await jsonFetch("/cgi-bin/save-config?force=false", txtPost(bundle.files["config.yaml"]));
-          if (j.ok) { written++; lines.push("config.yaml восстановлен (" + j.stage + ")"); }
-          else { skipped++; lines.push("config.yaml НЕ применён: " + (j.output || "?")); }
+          if (j.ok) { written++; lines.push(t("bk.cfgRestored", { stage: j.stage })); }
+          else { skipped++; lines.push(t("bk.cfgNot", { msg: j.output || "?" })); }
         }
-        bkLog("Восстановлено: " + written + ", пропущено: " + skipped
+        bkLog(t("bk.summary", { w: written, s: skipped })
           + (lines.length ? "\n" + lines.join("\n") : ""));
-        showToast("Импорт завершён", skipped ? "err" : "ok");
-      } catch (e) { bkLog("Ошибка: " + e); showToast(String(e), "err"); }
+        showToast(t("bk.importDone"), skipped ? "err" : "ok");
+      } catch (e) { bkLog(t("bk.errPrefix") + e); showToast(String(e), "err"); }
       finally { setBusy(false); await reloadData(); }
     });
   }
 
   async function exportTar() {
-    setBusy(true); bkLog("Собираю архив…");
+    setBusy(true); bkLog(t("bk.collectingTar"));
     try {
       const r = await fetch("/cgi-bin/export-all", { method: "POST", cache: "no-store" });
       if (!r.ok) throw new Error("HTTP " + r.status);
       const blob = await r.blob();
       saveBlob("mihomo-ros-backup-" + stamp() + ".tar", blob);
-      bkLog("Готово. Размер архива: " + blob.size + " байт.");
-      showToast("Архив скачан ✓", "ok");
-    } catch (e) { bkLog("Ошибка: " + e); showToast("Не удалось собрать архив", "err"); }
+      bkLog(t("bk.tarDone", { n: blob.size }));
+      showToast(t("bk.tarToast"), "ok");
+    } catch (e) { bkLog(t("bk.errPrefix") + e); showToast(t("bk.tarFail"), "err"); }
     finally { setBusy(false); }
   }
 
   async function importTar() {
     pickFile(".tar", async (buf) => {
-      if (!(await ui.confirm({ title: "Восстановить файлы из архива?", text: "Файлы с такими же именами будут перезаписаны.", okText: "Восстановить", danger: true }))) return;
-      setBusy(true); bkLog("Распаковываю…");
+      if (!(await ui.confirm({ title: t("bk.restoreTar"), text: t("bk.overwrite"), okText: t("btn.restore"), danger: true }))) return;
+      setBusy(true); bkLog(t("bk.unpacking"));
       try {
         const j = await jsonFetch("/cgi-bin/import-all", {
           method: "POST",
           headers: { "Content-Type": "application/octet-stream" },
           body: buf,
         });
-        bkLog(j.output || (j.ok ? "готово" : "ошибка"));
-        showToast(j.ok ? "Импорт завершён" : "Импорт не удался", j.ok ? "ok" : "err");
-      } catch (e) { bkLog("Ошибка: " + e); showToast(String(e), "err"); }
+        bkLog(j.output || t(j.ok ? "bk.done" : "t.error"));
+        showToast(t(j.ok ? "bk.importDone" : "bk.importFail"), j.ok ? "ok" : "err");
+      } catch (e) { bkLog(t("bk.errPrefix") + e); showToast(String(e), "err"); }
       finally { setBusy(false); await reloadData(); }
     }, true);
   }
 
-  // перечитать данные без перезагрузки страницы; store сбрасываем, иначе
-  // switchView вернёт устаревший текст
+  // re-read data without reloading the page; reset store, otherwise
+  // switchView would bring back stale text
   async function reloadData() {
     Object.keys(store).forEach((k) => { delete store[k]; });
     setDirty(false);
@@ -979,20 +951,21 @@
     } else if (isRes(view)) {
       setBinMode(false);
       curFile = null; code.value = ""; renderGutter();
-      $("cfgPath").textContent = "файл не выбран"; setResPath(null);
-      setConsole("Вывод", "Данные перечитаны. Выбери файл слева.", "muted");
+      $("cfgPath").textContent = t("f.noFile"); setResPath(null);
+      setConsole(t("out.title"), t("out.reread"), "muted");
       await loadFileList();
     }
     await refreshStatus();
   }
 
-  /* ── панель действий: только иконки или иконки с подписями ─ */
+  /* ── action bar: icons only, or icons with labels ───────── */
   function setActExpanded(on) {
     document.body.classList.toggle("act-expanded", on);
     const b = $("actToggle");
     b.setAttribute("aria-expanded", String(on));
-    b.title = on ? "Свернуть панель" : "Развернуть панель";
-    paintHL();   // ширина редактора изменилась — пересчёт компенсации скроллбаров
+    b.title = t(on ? "nav.collapse" : "nav.expand");
+    b.setAttribute("aria-label", b.title);
+    paintHL();   // the editor width changed: recompute the scrollbar compensation
   }
   document.querySelector(".act").addEventListener("transitionend", (e) => { if (e.propertyName === "width") paintHL(); });
 
@@ -1008,29 +981,29 @@
     $("actionsYaml").hidden = !yaml;
     $("actionsScript").hidden = kind !== "sh";
     $("actionsProvider").hidden = kind !== "prov";
-    $("filesTools").hidden = tools;       // у инструментов нет файловых операций
-    $("newBtn").hidden = yaml;            // у конфига нет «создать файл»
-    $("editorWrap").hidden = tools;       // у инструментов своя панель вместо редактора
-    $("binPane").hidden = true;           // покажется только при открытии .mrs
+    $("filesTools").hidden = tools;       // tools have no file operations
+    $("newBtn").hidden = yaml;            // the config has no "new file"
+    $("editorWrap").hidden = tools;       // tools have their own panel instead of the editor
+    $("binPane").hidden = true;           // shown only when a .mrs is opened
     $("console").hidden = tools;
     $("toolsPane").hidden = !tools;
-    $("resPath").hidden = true;           // строка пути покажется при выборе файла
-    // инфостроки: для конфига — по разделам (renderSecDoc),
-    // для proxy-providers/provider-rules — ссылка на доку, иначе скрыта
+    $("resPath").hidden = true;           // the path line appears when a file is selected
+    // info lines: for the config, per section (renderSecDoc);
+    // for proxy-providers/provider-rules, a link to the docs; otherwise hidden
     const prov = kind === "prov";
     if (prov) {
-      $("secDocNote").textContent = "Какие файлы можно создавать и чем их наполнять — в документации mihomo.";
-      $("secDocLink").href = RES[v].doc;
+      $("secDocNote").textContent = t("doc.prov");
+      $("secDocLink").href = i18n.docBase() + RES[v].doc;
       $("secDoc").hidden = false;
     } else {
-      $("secDoc").hidden = !yaml;          // yaml: контент ставит renderSecDoc
+      $("secDoc").hidden = !yaml;          // yaml: renderSecDoc sets the content
     }
-    $("filesTitle").textContent = yaml ? "Разделы" : tools ? "Инструменты" : RES[v].title;
+    $("filesTitle").textContent = yaml ? t("ex.sections") : tools ? t("nav.tools") : resTitle(v);
     $("filesSub").textContent = yaml ? "config.yaml" : (tools || RES[v].title === RES[v].dir) ? "" : RES[v].dir + "/";
-    $("filesHint").innerHTML = yaml ? "разделы одного файла" : tools ? "" : RES[v].hint;
-    if (tools) $("cfgPath").textContent = "Инструменты";
-    $("consoleHint").textContent = (yaml ? "Ctrl+S применить · Ctrl+Enter проверить" : "Ctrl+S сохранить · Ctrl+Enter проверить")
-      + " · Ctrl+/ комментарий · Ctrl+] и Ctrl+[ отступ";
+    if (yaml) $("filesHint").textContent = t("ex.sectionsHint");
+    else $("filesHint").innerHTML = tools ? "" : t(RES[v].hint);   // our own string from i18n
+    if (tools) $("cfgPath").textContent = t("nav.tools");
+    $("consoleHint").textContent = t(yaml ? "kb.yaml" : "kb.file") + t("kb.common");
   }
   function switchView(v) {
     if (v === view) return;
@@ -1048,7 +1021,7 @@
         cfgFull = s.full; cfgSel = s.sel; setDirty(s.dirty);
         buildSectionList();
         (cfgSel !== null && sectionPresent(cfgSel)) ? selectSection(cfgSel) : selectWhole();
-        setConsole("Вывод", "YAML-конфиг — выбери раздел слева или редактируй весь файл.", "muted");
+        setConsole(t("out.title"), t("out.yaml"), "muted");
         refreshStatus();
       } else { cfgSel = null; loadConfig(); refreshStatus(); }
     } else if (tools) {
@@ -1058,69 +1031,69 @@
       code.value = s.text; setDirty(s.dirty); curFile = s.curFile || null;
       $("cfgPath").textContent = s.cfgPath || "";
       renderGutter(); setResPath(curFile);
-      // список до setBinMode: размер берётся из fileMeta
+      // list before setBinMode: the size comes from fileMeta
       loadFileList().then(() => { if (isBin(curFile)) setBinMode(true, curFile); });
     } else {
-      setDirty(false); curFile = null; $("cfgPath").textContent = "файл не выбран";
+      setDirty(false); curFile = null; $("cfgPath").textContent = t("f.noFile");
       code.value = ""; renderGutter(); setResPath(null);
-      setConsole("Вывод", "Выбери файл слева или создай новый.", "muted");
+      setConsole(t("out.title"), t("out.pickFile"), "muted");
       loadFileList();
     }
   }
 
   /* ════════════════ tools view ════════════════ */
   const TOOLS = [
-    { id: "hash", label: "Хеш пароля", card: "toolHash" },
+    { id: "hash", label: "tool.hash", card: "toolHash" },
     { id: "awg", label: "AWG → YAML", card: "toolAwg" },
     { id: "toml", label: "TOML → YAML", card: "toolToml" },
     { id: "openvpn", label: "OpenVPN → YAML", card: "toolOpenvpn" },
-    { id: "backup", label: "Бэкап / восстановление", card: "toolBackup" },
+    { id: "backup", label: "tool.backup", card: "toolBackup" },
   ];
   let curTool = "hash";
   function buildToolsList() {
     const ul = $("filesList"); ul.innerHTML = "";
-    TOOLS.forEach((t) => {
+    TOOLS.forEach((tl) => {
       const li = document.createElement("li");
-      li.className = "file-item" + (t.id === curTool ? " sel" : "");
-      li.dataset.tool = t.id;
+      li.className = "file-item" + (tl.id === curTool ? " sel" : "");
+      li.dataset.tool = tl.id;
       li.innerHTML = '<span class="file-name"></span>';
-      li.querySelector(".file-name").textContent = t.label;
-      li.addEventListener("click", () => selectTool(t.id));
+      li.querySelector(".file-name").textContent = t(tl.label);
+      li.addEventListener("click", () => selectTool(tl.id));
       ul.appendChild(li);
     });
   }
   function selectTool(id) {
     curTool = id;
-    TOOLS.forEach((t) => { $(t.card).hidden = (t.id !== id); });
+    TOOLS.forEach((tl) => { $(tl.card).hidden = (tl.id !== id); });
     document.querySelectorAll("#filesList .file-item")
       .forEach((li) => li.classList.toggle("sel", li.dataset.tool === id));
   }
   async function genHash() {
     const pwd = $("hashPwd").value;
-    if (!pwd) { showToast("Введите пароль", "err"); return; }
+    if (!pwd) { showToast(t("hash.enter"), "err"); return; }
     setBusy(true);
     try {
       const j = await jsonFetch("/cgi-bin/gen-hash", txtPost(pwd));
-      if (j.ok) { $("hashOut").value = j.hash; showToast("Хеш готов ✓", "ok"); }
-      else { showToast(j.output || "ошибка", "err"); }
+      if (j.ok) { $("hashOut").value = j.hash; showToast(t("hash.ready"), "ok"); }
+      else { showToast(j.output || t("t.error"), "err"); }
     } catch (e) { showToast(String(e), "err"); }
     finally { setBusy(false); }
   }
-  // конвертеры конфигов (AWG / TrustTunnel toml / OpenVPN) -> proxies YAML
+  // config converters (AWG / TrustTunnel toml / OpenVPN) -> proxies YAML
   async function runConvert(kind, inId, outId, btnId) {
     const body = $(inId).value.trim();
-    if (!body) { showToast("Вставьте конфиг", "err"); return; }
+    if (!body) { showToast(t("conv.paste"), "err"); return; }
     const btn = $(btnId); if (btn) btn.disabled = true;
     try {
       const j = await jsonFetch("/cgi-bin/convert?kind=" + encodeURIComponent(kind), txtPost(body));
-      if (j.ok) { $(outId).value = j.output; showToast("Готово ✓", "ok"); }
-      else { $(outId).value = ""; showToast(j.output || "не распознано", "err"); }
+      if (j.ok) { $(outId).value = j.output; showToast(t("t.done"), "ok"); }
+      else { $(outId).value = ""; showToast(j.output || t("conv.notRecognized"), "err"); }
     } catch (e) { showToast(String(e), "err"); }
     finally { if (btn) btn.disabled = false; }
   }
   function copyField(id) {
     const el = $(id); if (!el || !el.value) return;
-    ui.copy(el.value).then(() => showToast("Скопировано", "ok"));
+    ui.copy(el.value).then(() => showToast(t("t.copied"), "ok"));
   }
 
   /* ── bindings ───────────────────────────────────────────── */
@@ -1130,18 +1103,18 @@
   $("validateBtn").addEventListener("click", validate);
   $("applyBtn").addEventListener("click", () => apply(false));
   async function applyFull() {
-    if (!(await ui.confirm({ title: "Полностью применить?", text: "Пересоздаёт порты, листенеры и TUN и разрывает текущие соединения.", okText: "Применить полностью", danger: true }))) return;
+    if (!(await ui.confirm({ title: t("af.title"), text: t("af.text"), okText: t("af.ok"), danger: true }))) return;
     apply(true);
   }
   $("applyMenuBtn").addEventListener("click", (e) => {
     e.stopPropagation();
     ui.menu($("applyMenuBtn"), [
-      { label: "Применить", hint: "мягко · Ctrl+S", onSelect: () => apply(false) },
-      { label: "Полностью применить", hint: "порты, листенеры, TUN", danger: true, onSelect: applyFull },
+      { label: t("btn.apply"), hint: t("m.applyHint"), onSelect: () => apply(false) },
+      { label: t("m.full"), hint: t("m.fullHint"), danger: true, onSelect: applyFull },
     ]);
   });
   $("reloadBtn").addEventListener("click", async () => {
-    if (dirty && !(await ui.confirm({ title: "Сбросить правки?", text: "Конфиг будет перечитан с диска, несохранённые изменения пропадут.", okText: "Сбросить", danger: true }))) return;
+    if (dirty && !(await ui.confirm({ title: t("rs.title"), text: t("rs.text"), okText: t("btn.reset"), danger: true }))) return;
     loadConfig();
   });
   $("logoutBtn").addEventListener("click", logout);
@@ -1155,7 +1128,7 @@
   // resource actions (both script & provider button groups call the same fns)
   const reload = async () => {
     if (!curFile) { loadFileList(); return; }
-    if (dirty && !(await ui.confirm({ title: "Перечитать с диска?", text: "Несохранённые изменения пропадут.", okText: "Перечитать", danger: true }))) return;
+    if (dirty && !(await ui.confirm({ title: t("rl.title"), text: t("rl.text"), okText: t("btn.reread"), danger: true }))) return;
     openFile(curFile);
   };
   $("scrReloadBtn").addEventListener("click", reload);
@@ -1175,8 +1148,8 @@
   $("jsonExport").addEventListener("click", exportJson);
   $("jsonImport").addEventListener("click", importJson);
   $("resPathCopy").addEventListener("click", () => {
-    const t = $("resPathText").textContent; if (!t) return;
-    ui.copy(t).then(() => showToast("Путь скопирован", "ok"));
+    const p = $("resPathText").textContent; if (!p) return;
+    ui.copy(p).then(() => showToast(t("t.pathCopied"), "ok"));
   });
   $("hashGen").addEventListener("click", genHash);
   $("hashCopy").addEventListener("click", () => copyField("hashOut"));
@@ -1193,11 +1166,46 @@
     else if (e.key === "Enter") { e.preventDefault(); view === "yaml" ? validate() : validateFile(); }
   });
   window.addEventListener("beforeunload", (e) => { if (dirty) { e.preventDefault(); e.returnValue = ""; } });
-  window.addEventListener("resize", paintHL);   // пересчёт компенсации скроллбаров
+  window.addEventListener("resize", paintHL);   // recompute the scrollbar compensation
+
+  /* ── panel language ────────────────────────────────────── */
+  function renderLangBtn() {
+    const cur = i18n.LANGS.find((l) => l.id === i18n.lang);
+    $("langLabel").textContent = cur ? cur.label : i18n.lang;
+  }
+  $("langBtn").addEventListener("click", (e) => {
+    e.stopPropagation();
+    ui.menu($("langBtn"), i18n.LANGS.map((l) => ({
+      label: l.label, hint: l.id === i18n.lang ? "✓" : "", onSelect: () => i18n.set(l.id),
+    })));
+  });
+  // switching language without a reload: i18n.apply translates the static parts,
+  // this redraws what app.js renders itself. Editor and output text stay as they are.
+  i18n.onChange(() => {
+    renderLangBtn();
+    applyChrome(view);
+    setActExpanded(document.body.classList.contains("act-expanded"));
+    if (view === "yaml") {
+      buildSectionList();
+      $("cfgPath").textContent = cfgSel === null ? "config.yaml" : "config.yaml › " + secLabel(cfgSel);
+      if (code.placeholder && cfgSel !== null) code.placeholder = placeholderFor(cfgSel);
+      renderSecDoc(cfgSel);
+    } else if (view === "tools") {
+      buildToolsList();
+    } else if (isRes(view)) {
+      if (!curFile) $("cfgPath").textContent = t("f.noFile");
+      else setResPath(curFile);
+      if (binMode) setBinMode(true, curFile);
+      loadFileList();
+    }
+    refreshStatus();
+  });
 
   /* ── init ───────────────────────────────────────────────── */
-  setActExpanded(window.innerWidth >= 1100);   // на широком экране подписи видны сразу
-  applyChrome("yaml");      // проводник с разделами конфига
+  i18n.apply(document);
+  renderLangBtn();
+  setActExpanded(window.innerWidth >= 1100);   // on a wide screen labels are shown right away
+  applyChrome("yaml");      // explorer with the config sections
   renderGutter();
   loadConfig();
   refreshStatus();

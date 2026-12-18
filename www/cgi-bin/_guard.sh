@@ -1,9 +1,9 @@
 #!/bin/sh
-# Guard для изменяющих CGI: . /www/cgi-bin/_guard.sh && guard_json
-# POST-only + Referer == Host. Origin busybox httpd в CGI не пробрасывает.
-# Basic auth от кросс-сайтовых запросов не спасает: браузер кеширует её по
-# origin'у и прикладывает к чужим <img>/<form>/fetch.
-# WEB_CSRF=off снимает проверку Referer (POST-only остаётся).
+# Guard for mutating CGI: . /www/cgi-bin/_guard.sh && guard_json
+# POST-only + Referer == Host. busybox httpd doesn't pass Origin to CGI.
+# Basic auth doesn't help against cross-site requests: the browser caches it per
+# origin and attaches it to foreign <img>/<form>/fetch.
+# WEB_CSRF=off drops the Referer check (POST-only stays).
 
 _method_ok() { [ "${REQUEST_METHOD:-GET}" = "POST" ]; }
 
@@ -15,14 +15,14 @@ _csrf_ok() {
   [ -n "$_host" ] || return 1
   _rest="${_ref#*://}"
   _refhost="${_rest%%/*}"
-  [ "$_refhost" = "$_host" ]     # порт несут оба, сравниваем как есть
+  [ "$_refhost" = "$_host" ]     # both carry the port, compare as is
 }
 
-# вызывать ДО send_json
+# call BEFORE send_json
 guard_json() {
   if ! _method_ok; then
     send_json "405 Method Not Allowed"
-    printf '{"ok":false,"output":"method not allowed: нужен POST"}'
+    printf '{"ok":false,"output":"method not allowed: %s"}' "$(L 'нужен POST' 'POST required' '需要 POST')"
     exit 0
   fi
   if ! _csrf_ok; then
@@ -34,7 +34,7 @@ guard_json() {
 
 guard_text() {
   if ! _method_ok; then
-    send_text "405 Method Not Allowed"; echo "method not allowed: нужен POST"; exit 0
+    send_text "405 Method Not Allowed"; echo "method not allowed: $(L 'нужен POST' 'POST required' '需要 POST')"; exit 0
   fi
   if ! _csrf_ok; then
     send_text "403 Forbidden"; echo "cross-origin request blocked (Referer)"; exit 0

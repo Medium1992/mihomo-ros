@@ -6,10 +6,10 @@ ARG MIHOMO_CUSTOM_CORE=0
 ARG MIHOMO_REPO=MetaCubeX/mihomo
 ARG MIHOMO_CUSTOM_REPO=Medium1992/mihomo-proxy-ros
 ARG AMD64VERSION=v3
-# gvisor — ядро, собранное с gVisor (нужно для tun stack: gvisor/mixed и
-# Tailscale). В релизе mihomo-proxy-ros такие ассеты лежат под отдельным
-# префиксом mihomo-gvisor-linux-*. У upstream MetaCubeX варианта без gVisor
-# нет: его mihomo-linux-* уже с gVisor, поэтому префикс там не меняется.
+# gvisor is a core built with gVisor (needed for tun stack: gvisor/mixed and
+# Tailscale). In the mihomo-proxy-ros release such assets live under a separate
+# mihomo-gvisor-linux-* prefix. Upstream MetaCubeX has no variant without gVisor:
+# its mihomo-linux-* already include gVisor, so the prefix doesn't change there.
 ARG MIHOMO_FLAVOR=
 RUN apk add --no-cache curl jq gzip
 
@@ -55,15 +55,15 @@ COPY config/config.yaml  /final/etc/mihomo/config.yaml.default
 COPY config/scripts/      /final/etc/mihomo/scripts/
 COPY config/scripts-post/ /final/etc/mihomo/scripts-post/
 COPY entrypoint.sh       /final/entrypoint.sh
-# +x получают только CGI-эндпоинты; _lib.sh/_guard.sh — общие хелперы, их
-# сорсят изнутри, и httpd не должен уметь запускать их как CGI.
+# Only the CGI endpoints get +x; _lib.sh/_guard.sh are shared helpers that are
+# sourced from inside, and httpd must not be able to run them as CGI.
 RUN chmod +x /final/entrypoint.sh /final/usr/local/bin/mihomo && \
     chmod 0755 /final/www/cgi-bin/* && \
     chmod 0644 /final/www/cgi-bin/_*.sh
 
-# armv7/armv5 ходят только через iptables (nft там нет) — убираем nft-скрипты
-# и скрипт выбора/установки backend (05-fw-modules: на этих сборках не нужен,
-# а на armv5 ещё и apk отсутствует).
+# armv7/armv5 only use iptables (no nft there): drop the nft scripts
+# and the backend selection/install script (05-fw-modules: not needed on these builds,
+# and armv5 has no apk either).
 RUN if [ "$TARGETARCH" = "arm" ] && { [ "$TARGETVARIANT" = "v7" ] || [ "$TARGETVARIANT" = "v5" ]; }; then \
       rm -f /final/etc/mihomo/scripts/*nft*.sh* \
             /final/etc/mihomo/scripts-post/*nft*.sh* \
@@ -71,8 +71,8 @@ RUN if [ "$TARGETARCH" = "arm" ] && { [ "$TARGETVARIANT" = "v7" ] || [ "$TARGETV
     fi
 
 
-# Базовые образы по платформам. У Alpine нет armv5 — для него берём scratch
-# и распаковываем готовый Buildroot-rootfs (busybox httpd + iptables + openssl).
+# Base images per platform. Alpine has no armv5, so for it take scratch
+# and unpack the ready Buildroot rootfs (busybox httpd + iptables + openssl).
 FROM --platform=linux/amd64  alpine:latest AS linux-amd64
 FROM --platform=linux/arm64  alpine:latest AS linux-arm64
 FROM --platform=linux/arm/v7 alpine:latest AS linux-armv7
@@ -85,7 +85,7 @@ ARG TARGETVARIANT
 
 COPY --from=package /final /
 
-# armv5 (Buildroot-rootfs) уже содержит нужные пакеты — apk там нет, пропускаем.
+# armv5 (Buildroot rootfs) already has the needed packages and no apk; skip.
 RUN if [ "$TARGETARCH" = "arm64" ] || [ "$TARGETARCH" = "amd64" ]; then \
         apk add --no-cache ca-certificates busybox-extras openssl tzdata iproute2 nftables; \
     elif [ "$TARGETARCH" = "arm" ] && [ "$TARGETVARIANT" = "v7" ]; then \

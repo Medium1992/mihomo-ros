@@ -13,7 +13,7 @@ fi
 
 EXT_UI="$(_yaml external-ui)"
 
-# Состояние входа — из окружения, которое выставил entrypoint (CGI его наследуют)
+# Login state comes from the environment set by entrypoint (CGI inherit it)
 AUTH_OFF=false;     [ "${WEB_AUTH:-on}" = "off" ]      && AUTH_OFF=true
 AUTH_DEFAULT=false; [ "${WEB_AUTH_DEFAULT:-0}" = "1" ] && AUTH_DEFAULT=true
 

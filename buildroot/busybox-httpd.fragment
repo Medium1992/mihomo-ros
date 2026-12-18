@@ -1,5 +1,5 @@
-# httpd как в busybox-extras Alpine: без CGI панель отдаёт исходники
-# cgi-bin вместо их вывода, без BASIC_AUTH пропускает без пароля.
+# httpd as in Alpine's busybox-extras: without CGI the panel serves the cgi-bin
+# sources instead of their output; without BASIC_AUTH it lets anyone in.
 CONFIG_HTTPD=y
 CONFIG_FEATURE_HTTPD_PORT_DEFAULT=80
 CONFIG_FEATURE_HTTPD_RANGES=y
@@ -17,10 +17,10 @@ CONFIG_FEATURE_HTTPD_ETAG=y
 CONFIG_FEATURE_HTTPD_LAST_MODIFIED=y
 CONFIG_FEATURE_HTTPD_DATE=y
 CONFIG_FEATURE_HTTPD_ACL_IP=y
-# timeout был в прежнем rootfs, entrypoint зовёт timeout -k.
+# timeout was in the previous rootfs; entrypoint calls timeout -k.
 CONFIG_TIMEOUT=y
-# stat -c %Y: время изменения файлов в mihomo-ros, mihomo-remnasub-ros,
-# xray-remnasub-ros. Без него там молча подставляется 0.
+# stat -c %Y: file modification time in mihomo-ros, mihomo-remnasub-ros,
+# xray-remnasub-ros. Without it, 0 is silently used there.
 CONFIG_STAT=y
 CONFIG_FEATURE_STAT_FORMAT=y
 CONFIG_FEATURE_STAT_FILESYSTEM=y

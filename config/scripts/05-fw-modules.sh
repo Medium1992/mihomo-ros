@@ -1,17 +1,17 @@
 #!/bin/sh
 # ─────────────────────────────────────────────────────────────
-#  Выбор backend файрвола по модулю ядра + установка пакета.
-#  Перенос логики из mihomo-proxy-ros (entrypoint.sh).
-#  Включён по умолчанию, выполняется ПЕРВЫМ (PRE).
+#  Picks the firewall backend by kernel module + installs the package.
+#  Logic moved from mihomo-proxy-ros (entrypoint.sh).
+#  Enabled by default, runs FIRST (PRE).
 #
-#  Есть в ядре nf_tables -> nftables (iptables удаляется);
-#  нет nf_tables       -> iptables-legacy.
-#  Пакет ставится только если реально отсутствует (offline-safe).
+#  kernel has nf_tables -> nftables (iptables is removed);
+#  no nf_tables         -> iptables-legacy.
+#  The package is installed only if really missing (offline-safe).
 # ─────────────────────────────────────────────────────────────
 
 if ! lsmod | grep -q nf_tables; then
   if ! apk info -e iptables iptables-legacy >/dev/null 2>&1; then
-    echo "[fw] нет nf_tables -> ставлю iptables-legacy"
+    echo "[fw] no nf_tables -> installing iptables-legacy"
     apk add --no-cache iptables iptables-legacy >/dev/null 2>&1 || true
     rm -f /usr/sbin/iptables /usr/sbin/iptables-save /usr/sbin/iptables-restore
     ln -sf /usr/sbin/iptables-legacy         /usr/sbin/iptables
@@ -21,11 +21,11 @@ if ! lsmod | grep -q nf_tables; then
   echo "[fw] backend: iptables-legacy"
 else
   if ! apk info -e nftables >/dev/null 2>&1; then
-    echo "[fw] есть nf_tables -> ставлю nftables"
+    echo "[fw] nf_tables present -> installing nftables"
     apk add --no-cache nftables >/dev/null 2>&1 || true
   fi
   if apk info -e iptables iptables-legacy >/dev/null 2>&1; then
-    echo "[fw] убираю iptables (используется nftables)"
+    echo "[fw] removing iptables (nftables is in use)"
     apk del iptables iptables-legacy >/dev/null 2>&1 || true
   fi
   echo "[fw] backend: nftables"

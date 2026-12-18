@@ -1,5 +1,5 @@
 #!/bin/sh
-# POST -> удалить сессию и погасить cookie. Returns: { "ok": true }
+# POST -> delete the session and clear the cookie. Returns: { "ok": true }
 . /www/cgi-bin/_lib.sh
 . /www/cgi-bin/_guard.sh
 guard_json

@@ -1,4 +1,4 @@
-# Собирает rootfs.tar для образа linux/arm/v5.
+# Builds rootfs.tar for the linux/arm/v5 image.
 # docker build -f buildroot/Dockerfile --output type=local,dest=. buildroot
 FROM debian:trixie AS build
 RUN apt-get update \

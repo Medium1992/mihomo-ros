@@ -1,10 +1,10 @@
 #!/bin/sh
 # POST ?dir=<key>&name=<file>  body=content -> validate without saving.
 #   scripts/scripts-post : `sh -n` (syntax)
-#   proxy-providers      : файл сам = мини-конфиг (proxies:), `mihomo -t -f` строго
-#   provider-rules       : `convert-ruleset domain <fmt>` (ловит битый YAML/text;
-#                          лоялен к domain/classical/ipcidr; classical в
-#                          convert-ruleset паникует, поэтому всегда domain); .mrs = skip
+#   proxy-providers      : the file itself = a mini config (proxies:), strict `mihomo -t -f`
+#   provider-rules       : `convert-ruleset domain <fmt>` (catches broken YAML/text;
+#                          lenient to domain/classical/ipcidr; convert-ruleset panics
+#                          on classical, so always domain); .mrs = skip
 # Returns: { "ok": bool, "output": "..." }
 . /www/cgi-bin/_lib.sh
 . /www/cgi-bin/_guard.sh
@@ -33,24 +33,24 @@ emit() {  # $1 rc, $2 raw output
 
 case "$dir" in
   scripts|scripts-post)
-    OUT="$(sh -n "$CAND" 2>&1)"; emit "$?" "${OUT:-Синтаксис OK ✓}" ;;
+    OUT="$(sh -n "$CAND" 2>&1)"; emit "$?" "${OUT:-$(L 'Синтаксис OK ✓' 'Syntax OK ✓' '语法正确 ✓')}" ;;
 
   proxy-providers)
     OUT="$(SAFE_PATHS="$TMPDIR_" mihomo -t -d "$MIHOMO_DIR" -f "$CAND" 2>&1)"; emit "$?" "$OUT" ;;
 
   provider-rules)
     case "$name" in
-      *.mrs) emit 0 "Бинарный .mrs — синтаксис не проверяется"; exit 0 ;;
+      *.mrs) emit 0 "$(L 'Бинарный .mrs — синтаксис не проверяется' "Binary .mrs: the syntax isn't checked" '二进制 .mrs：不检查语法')"; exit 0 ;;
       *.list|*.txt) fmt=text ;;
       *) fmt=yaml ;;
     esac
     OUT="$(mihomo convert-ruleset domain "$fmt" "$CAND" "$OUTMRS" 2>&1)"
     rc=$?
     if [ "$rc" -eq 0 ]; then
-      OUT="Разбор набора OK (format: $fmt) ✓"
+      OUT="$(L "Разбор набора OK (format: $fmt) ✓" "Rule set parsed OK (format: $fmt) ✓" "规则集解析成功（format: $fmt）✓")"
     else
-      # convert-ruleset на битом файле сыплет Go-паникой — оставляем суть
-      OUT="Ошибка разбора набора: $(printf '%s' "$OUT" | grep -m1 -iE 'panic|error|invalid|unmarshal' | sed 's/^panic: //')"
+      # convert-ruleset spews a Go panic on a broken file; keep the gist
+      OUT="$(L 'Ошибка разбора набора: ' 'Rule set parse error: ' '规则集解析错误：')$(printf '%s' "$OUT" | grep -m1 -iE 'panic|error|invalid|unmarshal' | sed 's/^panic: //')"
     fi
     emit "$rc" "$OUT" ;;
 esac

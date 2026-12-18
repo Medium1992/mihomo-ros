@@ -1,4 +1,4 @@
-[English](/README.md) | [Русский](/README_RU.md) · [Telegram](https://t.me/+96HVPF3Ww6o3YTNi)
+[English](/README.md) | [Русский](/README_RU.md) | [中文](/README_ZH.md) · [Telegram](https://t.me/+96HVPF3Ww6o3YTNi)
 
 # mihomo-ros
 
@@ -15,6 +15,7 @@
 - 🧰 **All-in-one editor, not a wizard** — a fast YAML/sh editor for advanced users, not a form-based config builder
 - 🖥 **Built-in WebUI** on port `80`, served by busybox httpd straight from the container — no CDN, works offline
 - 🧩 **Section navigation in one file** — the YAML config is sliced by upstream top-level keys (General, DNS, Sniffer, Proxies, Proxy-groups, Rules, …); edit a slice or the whole file, single source of truth
+- 🌐 **Three UI languages** — English, Russian and Chinese; switch in the sidebar or on the login page. The choice is kept in a `lang` cookie, and server messages follow it too
 - 📖 **Per-section mihomo docs** — every section shows a short note, an example, and a direct link to the official wiki
 - ✅ **Live validation** — `mihomo -t` for the config & proxy-providers, `convert-ruleset` for rule-providers, `sh -n` for scripts, all on tmpfs
 - 🪝 **Pre/Post hooks** — `scripts/` run before mihomo, `scripts-post/` after it comes up; validate / enable / disable / delete from the UI
@@ -136,11 +137,11 @@ Every ENV is about the web panel; the default login/password is `admin` / `admin
 The panel edits `config.yaml` and `sh` scripts that the container runs **as root** on the router's network. So:
 
 - **Change the default password.** While it is `admin` the panel shows a warning banner and the container logs a `WARNING`. Generate the hash in *Tools → Password hash*; only the hash goes into env. Forgot it? Delete the `WEB_PASSWORD_HASH` env and restart — it falls back to `admin`.
-- **Login and sessions.** A CGI script checks the password against the hash from env; after login the browser gets a `sid` cookie (`HttpOnly`, `SameSite=Strict`, 7 idle days). Sessions live in the container's RAM and die with a restart — log in again afterwards. The "выйти" button in the status bar destroys the session. After 5 wrong passwords in a row the login is locked for 30 seconds, and every failure adds a delay of up to 3 seconds.
+- **Login and sessions.** A CGI script checks the password against the hash from env; after login the browser gets a `sid` cookie (`HttpOnly`, `SameSite=Strict`, 7 idle days). Sessions live in the container's RAM and die with a restart — log in again afterwards. The *log out* button in the sidebar destroys the session. After 5 wrong passwords in a row the login is locked for 30 seconds, and every failure adds a delay of up to 3 seconds.
 - **The panel runs over plain HTTP**: the password you type at login and into the hash generator travels the LAN in the clear. Never expose the container's port `80` to the internet — LAN or VPN only.
 - **CSRF guard.** The `SameSite=Strict` cookie is not sent on requests from foreign sites, and every mutating endpoint additionally accepts `POST` only, and only with its own `Referer`. The second layer can be disabled with `WEB_CSRF=off`.
 - **Scripts cannot be run from the UI.** They can only be syntax-checked (`sh -n`); they execute at container start. That way a single authentication slip is not an instant root shell.
-- **Nothing sensitive is kept in the browser.** The panel never writes to `localStorage`/`sessionStorage`: state lives in the tab and dies with it. The config is always read from the server.
+- **Nothing sensitive is kept in the browser.** The panel never writes to `localStorage`/`sessionStorage`: state lives in the tab and dies with it. Besides the session, the only cookie is `lang` with the UI language. The config is always read from the server.
 - **The panel refuses to run in a frame** (clickjacking), and a `Content-Security-Policy` forbids any external loads and inline scripts.
 - **Archive import does not trust the archive**: entries with `..` or absolute paths reject it outright, extraction happens in tmpfs, and only whitelisted directories/extensions are copied into place.
 

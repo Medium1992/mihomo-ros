@@ -1,7 +1,7 @@
 #!/bin/sh
 # POST raw YAML body -> validate (in tmpfs), save, hot-reload mihomo via API.
-# Проверка идёт в /dev/shm (без износа флеша); на флеш пишется только итоговый
-# config.yaml — атомарно (temp в той же ФС + rename).
+# Validation runs in /dev/shm (no flash wear); only the final config.yaml is
+# written to flash, atomically (temp on the same FS + rename).
 # Returns: { "ok": bool, "stage": "validate|apply", "output": "..." }
 . /www/cgi-bin/_lib.sh
 . /www/cgi-bin/_guard.sh
@@ -26,7 +26,7 @@ if ! OUT="$(SAFE_PATHS="$TMPDIR_" mihomo -t -d "$MIHOMO_DIR" -f "$CAND" 2>&1)"; 
   exit 0
 fi
 
-# запоминаем старые external-controller/secret ДО подмены конфига
+# remember the old external-controller/secret BEFORE swapping the config
 OLD_EC="$(_yaml external-controller)"
 OLD_SEC="$(_yaml secret)"
 
@@ -35,28 +35,28 @@ OLD_SEC="$(_yaml secret)"
 NEW="$MIHOMO_DIR/.config.new"
 cp "$CAND" "$NEW" && mv -f "$NEW" "$CONFIG"
 
-# 2.5) external-controller/secret НЕ применяются на горячую (RESTful-сервер
-#      ядра поднимается один раз при старте процесса). Если они изменились —
-#      перезапускаем mihomo: kill -> супервизор поднимет его с новым конфигом
-#      (на новом порту/секрете). Иначе панель ушла бы на новый порт, а ядро
-#      осталось бы на старом → «ядро недоступно».
+# 2.5) external-controller/secret are NOT applied hot (the core's RESTful server
+#      starts once, when the process starts). If they changed,
+#      restart mihomo: kill -> the supervisor brings it back with the new config
+#      (on the new port/secret). Otherwise the panel would move to the new port while
+#      the core stayed on the old one -> "core unavailable".
 NEW_EC="$(_yaml external-controller)"
 NEW_SEC="$(_yaml secret)"
 if [ "$OLD_EC" != "$NEW_EC" ] || [ "$OLD_SEC" != "$NEW_SEC" ]; then
-  # shellcheck disable=SC2046  # pidof может вернуть несколько PID
+  # shellcheck disable=SC2046  # pidof may return several PIDs
   kill -9 $(pidof mihomo) 2>/dev/null || true
   send_json "200 OK"
-  printf '{"ok":true,"stage":"restart","output":"Конфиг сохранён. Изменены external-controller/secret — ядро перезапускается (несколько секунд)."}'
+  printf '{"ok":true,"stage":"restart","output":"%s"}' "$(L 'Конфиг сохранён. Изменены external-controller/secret — ядро перезапускается (несколько секунд).' 'Config saved. external-controller/secret changed, so the core is restarting (a few seconds).' '配置已保存。external-controller/secret 已更改，内核正在重启（需要几秒钟）。')"
   exit 0
 fi
 
-# 3) hot-reload via RESTful API (API_SECRET прочитан при source — секрет
-#    ещё работающего ядра, поэтому 401 не будет).
-#    force выбирается вебкой (?force=true|false):
-#      false — МЯГКО: обновляет proxies/groups/rules/dns, входящие
-#              листенеры/порты/TUN НЕ пересоздаются (сокеты клиентов живут);
-#      true  — ПОЛНОСТЬЮ: пересоздаёт и листенеры/порты/TUN (нужно при смене
-#              mixed-port/allow-lan/bind-address/tun/listeners), рвёт соединения.
+# 3) hot-reload via RESTful API (API_SECRET was read at source time: the secret
+#    of the still-running core, so there is no 401).
+#    force is chosen by the panel (?force=true|false):
+#      false: SOFT, updates proxies/groups/rules/dns; inbound
+#              listeners/ports/TUN are NOT recreated (client sockets survive);
+#      true:  FULL, recreates listeners/ports/TUN too (needed when changing
+#              mixed-port/allow-lan/bind-address/tun/listeners), drops connections.
 FORCE="$(query_get force)"; [ "$FORCE" = "true" ] || FORCE="false"
 if ! APIOUT="$(api PUT "/configs?force=$FORCE" "{\"path\":\"$CONFIG\"}" 2>&1)"; then
   ESC="$(printf 'saved, but reload failed:\n%s' "$APIOUT" | json_escape)"

@@ -1,4 +1,4 @@
-/* ── ui.js: тост, диалоги, меню. Не знает ничего о логике панели. ── */
+/* ── ui.js: toast, dialogs, menu. Knows nothing about the panel logic. ── */
 window.ui = (function () {
   "use strict";
   const $ = (id) => document.getElementById(id);
@@ -11,7 +11,7 @@ window.ui = (function () {
     toast._t = setTimeout(() => (el.className = "toast"), 3200);
   }
 
-  // один <dialog id="dlg"> на все подтверждения и ввод строки
+  // one <dialog id="dlg"> for all confirmations and text prompts
   function open(o) {
     return new Promise((resolve) => {
       const d = $("dlg"), form = $("dlgForm"), input = $("dlgInput"), err = $("dlgErr");
@@ -51,7 +51,7 @@ window.ui = (function () {
   const confirm = (o) => open(Object.assign({}, o, { prompt: false }));
   const prompt = (o) => open(Object.assign({}, o, { prompt: true }));
 
-  // выпадающее меню под якорем
+  // dropdown menu under the anchor
   function menu(anchor, items) {
     closeMenu();
     const m = document.createElement("div");
@@ -68,7 +68,9 @@ window.ui = (function () {
     });
     document.body.appendChild(m);
     const r = anchor.getBoundingClientRect();
-    m.style.top = (r.bottom + 4) + "px";
+    // near the bottom of the screen (the language button), open upward
+    const below = r.bottom + 4 + m.offsetHeight <= window.innerHeight - 8;
+    m.style.top = (below ? r.bottom + 4 : Math.max(8, r.top - 4 - m.offsetHeight)) + "px";
     m.style.left = Math.max(8, Math.min(r.right - m.offsetWidth, window.innerWidth - m.offsetWidth - 8)) + "px";
     menu._el = m; menu._anchor = anchor;
     anchor.setAttribute("aria-expanded", "true");

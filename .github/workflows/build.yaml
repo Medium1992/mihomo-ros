@@ -2,7 +2,7 @@ name: Build and Publish
 
 on:
   schedule:
-    - cron: "0 18 * * *" # 18:00 UTC — следом за релизами mihomo
+    - cron: "0 18 * * *" # 18:00 UTC, right after mihomo releases
   workflow_dispatch:
     inputs:
       mihomo_custom_core:
@@ -91,7 +91,7 @@ jobs:
           username: ${{ secrets.DOCKERHUB_USERNAME }}
           password: ${{ secrets.DOCKERHUB_TOKEN }}
 
-      # amd64 v1 — baseline (любой x86-64), отдельный тег
+      # amd64 v1: baseline (any x86-64), separate tag
       - name: Build and push amd64v1
         if: steps.check.outputs.build_needed == 'true'
         uses: docker/build-push-action@v7
@@ -112,7 +112,7 @@ jobs:
             ${{ env.HUB }}:amd64v1-${{ env.mihomo }}
             ${{ env.HUB }}:amd64v1
 
-      # amd64 v2 — SSE4.x (~2009+), отдельный тег
+      # amd64 v2: SSE4.x (~2009+), separate tag
       - name: Build and push amd64v2
         if: steps.check.outputs.build_needed == 'true'
         uses: docker/build-push-action@v7
@@ -133,7 +133,7 @@ jobs:
             ${{ env.HUB }}:amd64v2-${{ env.mihomo }}
             ${{ env.HUB }}:amd64v2
 
-      # amd64 v4 — AVX512, отдельный тег
+      # amd64 v4: AVX512, separate tag
       - name: Build and push amd64v4
         if: steps.check.outputs.build_needed == 'true' && env.MIHOMO_CUSTOM_CORE == '1'
         uses: docker/build-push-action@v7
@@ -175,8 +175,8 @@ jobs:
             ${{ env.HUB }}:${{ env.mihomo }}
             ${{ env.HUB }}:latest
 
-      # Те же образы, но с ядром, собранным с gVisor (tun stack gvisor/mixed,
-      # Tailscale). Теги получают суффикс -gvisor: latest-gvisor, amd64v1-gvisor…
+      # The same images, but with a core built with gVisor (tun stack gvisor/mixed,
+      # Tailscale). Tags get the -gvisor suffix: latest-gvisor, amd64v1-gvisor…
       - name: Build and push amd64v1 (gvisor)
         if: steps.check.outputs.build_needed == 'true'
         uses: docker/build-push-action@v7
@@ -292,8 +292,8 @@ jobs:
             local method="$1"
             shift
 
-            # 429 приходит, когда несколько сборок шлют файлы в чат одновременно:
-            # ждём, сколько просит Telegram, и повторяем.
+            # 429 comes when several builds send files to the chat at once:
+            # wait as long as Telegram asks, then retry.
             local attempt retry_after
             for attempt in 1 2 3 4 5; do
               response=$(curl -sS -X POST "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/${method}" "$@")
@@ -330,8 +330,8 @@ jobs:
 
           mkdir -p telegram-images
 
-          # $4 — суффикс варианта: пусто для обычного образа, "-gvisor" для сборки
-          # с gVisor. Суффикс идёт после версии, как в тегах образов.
+          # $4 is the variant suffix: empty for the regular image, "-gvisor" for the
+          # gVisor build. The suffix comes after the version, as in the image tags.
           export_image() {
             local name="$1"
             local platform="$2"
@@ -339,8 +339,8 @@ jobs:
             local suffix="${4:-}"
             local file="telegram-images/mihomo-ros-${name}-${mihomo}${suffix}.tar.gz"
             retry docker pull --platform "${platform}" "${image}"
-            # С хранилищем образов containerd save без --platform выгружает
-            # все платформы тега, а скачана только одна.
+            # With the containerd image store, save without --platform exports
+            # every platform of the tag, but only one was pulled.
             docker save --platform "${platform}" "${image}" | gzip -9 > "${file}"
             docker image rm "${image}" || true
           }
@@ -355,7 +355,7 @@ jobs:
           export_image "armv7"    "linux/arm/v7" "${IMAGE_REPO}:${mihomo}"
           export_image "armv5"    "linux/arm/v5" "${IMAGE_REPO}:${mihomo}"
 
-          # Те же образы с ядром, собранным с gVisor.
+          # The same images with a core built with gVisor.
           export_image "amd64-v1" "linux/amd64"  "${IMAGE_REPO}:amd64v1-${mihomo}-gvisor" "-gvisor"
           export_image "amd64-v2" "linux/amd64"  "${IMAGE_REPO}:amd64v2-${mihomo}-gvisor" "-gvisor"
           export_image "amd64-v3" "linux/amd64"  "${IMAGE_REPO}:${mihomo}-gvisor"         "-gvisor"
@@ -368,8 +368,8 @@ jobs:
 
           sha256sum telegram-images/*.tar.gz > telegram-images/sha256sums.txt
 
-          # Сначала обычные архивы, потом -gvisor: по алфавиту они перемешались бы
-          # попарно внутри каждой архитектуры.
+          # Regular archives first, then -gvisor: sorted alphabetically they would
+          # interleave in pairs within each architecture.
           plain_files=$(find telegram-images -maxdepth 1 -name '*.tar.gz' ! -name '*-gvisor.tar.gz' -type f | sort)
           gvisor_files=$(find telegram-images -maxdepth 1 -name '*-gvisor.tar.gz' -type f | sort)
           plain_list=$(printf '%s\n' "${plain_files}" | xargs -n1 basename)
@@ -486,9 +486,9 @@ jobs:
           while IFS=$'\t' read -r id digest created mediaType; do
             [[ -z "$id" ]] && continue
             if [[ -n "${protected_digests[$digest]:-}" ]]; then
-              echo "- ID: $id | Digest: $digest → 🛡 пропущен (child or referenced)"
+              echo "- ID: $id | Digest: $digest → 🛡 skipped (child or referenced)"
             else
-              echo "- ID: $id | Digest: $digest → 🧹 кандидат на удаление"
+              echo "- ID: $id | Digest: $digest → 🧹 candidate for deletion"
               safe_untagged_ids+=("$id")
             fi
           done < <(echo "$packages_json" | jq -r '

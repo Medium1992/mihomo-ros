@@ -5,17 +5,17 @@
 MIHOMO_DIR="${MIHOMO_DIR:-/etc/mihomo}"
 CONFIG="${CONFIG:-$MIHOMO_DIR/config.yaml}"
 
-# Endpoint и секрет берём прямо из живого config.yaml — единая точка истины
-# (что сохранила вебка, то и используем). Читается в момент source: CGI,
-# который перезаписывает конфиг (save-config), успевает прочитать секрет
-# ещё работающего ядра до подмены — поэтому hot-reload не ловит 401.
+# The endpoint and secret are read straight from the live config.yaml, the single source
+# of truth (whatever the panel saved is what we use). Read at source time: a CGI
+# that overwrites the config (save-config) gets the secret of the still-running
+# core before the swap, so the hot reload doesn't hit 401.
 _yaml() {
   sed -n "s/^$1:[[:space:]]*//p" "$CONFIG" 2>/dev/null | head -n1 \
     | sed -e 's/\r$//' -e 's/[[:space:]]*$//' \
           -e 's/^"\(.*\)"$/\1/' -e "s/^'\(.*\)'\$/\1/"
 }
 _ec="$(_yaml external-controller)"
-API_HOST=127.0.0.1                                  # ядро всегда локально
+API_HOST=127.0.0.1                                  # the core is always local
 API_PORT="${_ec##*:}"
 { [ -n "$API_PORT" ] && [ "$API_PORT" != "$_ec" ]; } || API_PORT=9090
 API_SECRET="$(_yaml secret)"
@@ -62,6 +62,19 @@ query_get() {
                 | sed -n "s/^$1=//p" | head -n1)"
 }
 
+# ── response language ─────────────────────────────────────
+# the panel sets cookie lang=ru|en|zh (assets/i18n.js); without it, English.
+UI_LANG="$(printf '%s' "${HTTP_COOKIE:-}" | tr ';' '\n' | sed -n 's/^[[:space:]]*lang=//p' | head -n1 | tr -d ' \r')"
+case "$UI_LANG" in ru|en|zh) ;; *) UI_LANG=en ;; esac
+# L "<ru>" "<en>" "<zh>" -> the string in the panel language
+L() {
+  case "$UI_LANG" in
+    ru) printf '%s' "$1" ;;
+    zh) printf '%s' "$3" ;;
+    *)  printf '%s' "$2" ;;
+  esac
+}
+
 # ── file resources (file managers) ───────────────────────────
 # whitelist of resource keys -> directories under MIHOMO_DIR
 res_dir() {
@@ -94,9 +107,9 @@ res_path() {
   printf '%s/%s' "$d" "$name"
 }
 
-# минимальный HTTP-клиент для RESTful API mihomo поверх busybox nc (без curl).
+# minimal HTTP client for the mihomo RESTful API over busybox nc (no curl).
 # usage: api METHOD PATH [JSON_BODY]
-#   печатает тело ответа в stdout; код возврата 0 только при HTTP 2xx.
+#   prints the response body to stdout; exit code 0 only on HTTP 2xx.
 api() {
   method="$1"; path="$2"; body="${3:-}"
   resp="$(
@@ -113,21 +126,21 @@ api() {
     } | nc -w 5 "$API_HOST" "$API_PORT" 2>/dev/null
   )"
   [ -n "$resp" ] || return 1
-  # тело ответа = всё после первой пустой строки
+  # response body = everything after the first blank line
   printf '%s' "$resp" | sed '1,/^\r\{0,1\}$/d'
-  # статус из первой строки "HTTP/1.0 NNN ..."
+  # status from the first line "HTTP/1.0 NNN ..."
   case "$(printf '%s\n' "$resp" | head -n1 | tr -d '\r' | awk '{print $2}')" in
     2*) return 0 ;;
     *)  return 1 ;;
   esac
 }
 
-# ── сессии веб-панели ─────────────────────────────────────────
-# Вход по cookie sid=<64 hex>; сессия = файл $SESSION_DIR/<token> с именем
-# пользователя внутри. Живёт SESSION_TTL_MIN минут без активности, каждый
-# запрос продлевает (touch). Каталог создаёт entrypoint (0700, tmpfs).
+# ── web panel sessions ─────────────────────────────────────────
+# Login by cookie sid=<64 hex>; a session = the file $SESSION_DIR/<token> with the
+# user name inside. It lives SESSION_TTL_MIN minutes without activity; every
+# request extends it (touch). entrypoint creates the directory (0700, tmpfs).
 SESSION_DIR="${SESSION_DIR:-/dev/shm/sessions}"
-SESSION_TTL_MIN="${SESSION_TTL_MIN:-10080}"      # 7 дней
+SESSION_TTL_MIN="${SESSION_TTL_MIN:-10080}"      # 7 days
 
 session_from_cookie() {
   _sid="$(printf '%s' "${HTTP_COOKIE:-}" | tr ';' '\n' | sed -n 's/^[[:space:]]*sid=//p' | head -n1 | tr -d ' \r')"
@@ -136,7 +149,7 @@ session_from_cookie() {
   printf '%s' "$_sid"
 }
 
-_session_age() {   # секунды с последней активности файла сессии
+_session_age() {   # seconds since the session file's last activity
   _mt="$(stat -c %Y "$1" 2>/dev/null || echo 0)"
   echo $(( $(date +%s) - _mt ))
 }
@@ -157,7 +170,7 @@ session_prune() {
   return 0
 }
 
-session_create() {   # $1 user -> печатает токен
+session_create() {   # $1 user -> prints the token
   mkdir -p "$SESSION_DIR" 2>/dev/null; chmod 700 "$SESSION_DIR" 2>/dev/null
   _t="$(openssl rand -hex 32 2>/dev/null)"
   [ "${#_t}" -eq 64 ] || _t="$(head -c 32 /dev/urandom | od -An -tx1 | tr -d ' \n')"
@@ -176,14 +189,14 @@ session_current() {
 
 auth_required() { [ "${WEB_AUTH:-on}" != "off" ]; }
 
-# 401 JSON и выход, если вход обязателен и сессии нет. Никакого
-# WWW-Authenticate: иначе браузер покажет своё окно basic auth.
+# 401 JSON and exit if login is required and there is no session. No
+# WWW-Authenticate: otherwise the browser would show its basic auth window.
 auth_enforce() {
   auth_required || return 0
   session_current >/dev/null && return 0
   send_json "401 Unauthorized"
-  printf '{"ok":false,"auth":false,"output":"не авторизован"}'
+  printf '{"ok":false,"auth":false,"output":"%s"}' "$(L 'не авторизован' 'not authorized' '未授权')"
   exit 0
 }
-# Публичные скрипты (index.cgi, login) ставят AUTH_PUBLIC=1 ДО source.
+# Public scripts (index.cgi, login) set AUTH_PUBLIC=1 BEFORE source.
 [ "${AUTH_PUBLIC:-0}" = "1" ] || auth_enforce

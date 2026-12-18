@@ -1,4 +1,4 @@
-# Target: ARMv5TEJ (arm926ej-s), EABI soft-float, musl — как у прежнего rootfs.
+# Target: ARMv5TEJ (arm926ej-s), EABI soft-float, musl, as in the previous rootfs.
 BR2_arm=y
 BR2_arm926t=y
 BR2_TOOLCHAIN_BUILDROOT_MUSL=y
@@ -10,15 +10,15 @@ BR2_TARGET_TZ_INFO=y
 BR2_TARGET_LOCALTIME="Etc/UTC"
 BR2_PACKAGE_BUSYBOX_SHOW_OTHERS=y
 BR2_PACKAGE_BUSYBOX_CONFIG_FRAGMENT_FILES="/home/br/busybox-httpd.fragment"
-# Набор Alpine armv7: ca-certificates busybox-extras openssl tzdata iproute2
-# iptables iptables-legacy jq. Остальное было и в прежнем rootfs.
+# The Alpine armv7 set: ca-certificates busybox-extras openssl tzdata iproute2
+# iptables iptables-legacy jq. The rest was in the previous rootfs too.
 BR2_PACKAGE_CA_CERTIFICATES=y
 BR2_PACKAGE_OPENSSL=y
 BR2_PACKAGE_LIBOPENSSL_BIN=y
 BR2_PACKAGE_IPROUTE2=y
 BR2_PACKAGE_IPTABLES=y
 BR2_PACKAGE_JQ=y
-# Без oniguruma jq не умеет test/sub/gsub, а на них держится xray2mihomo.jq.
+# Without oniguruma jq can't do test/sub/gsub, and xray2mihomo.jq relies on them.
 BR2_PACKAGE_ONIGURUMA=y
 BR2_PACKAGE_PROCPS_NG=y
 BR2_PACKAGE_WGET=y

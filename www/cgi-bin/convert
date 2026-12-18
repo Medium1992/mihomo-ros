@@ -1,21 +1,21 @@
 #!/bin/sh
 # POST raw config body, ?kind=awg|openvpn|toml -> mihomo proxy YAML block.
-# Логика портирована из mihomo-proxy-ros (entrypoint.sh): AWG/WireGuard .conf,
-# OpenVPN .ovpn/.conf, TrustTunnel .toml. Выводит элемент(ы) списка proxies,
-# готовые для вставки в секцию `proxies`.
-# Returns: { "ok": bool, "output": "<yaml | сообщение об ошибке>" }
+# Logic ported from mihomo-proxy-ros (entrypoint.sh): AWG/WireGuard .conf,
+# OpenVPN .ovpn/.conf, TrustTunnel .toml. Prints proxies list item(s)
+# ready to paste into the `proxies` section.
+# Returns: { "ok": bool, "output": "<yaml | error message>" }
 . /www/cgi-bin/_lib.sh
 . /www/cgi-bin/_guard.sh
 guard_json
 
 log() { echo "$@" >&2; }
 yaml_quote() { sed 's/\\/\\\\/g; s/"/\\"/g; s/.*/"&"/'; }
-# q — строка в кавычках; n — число, и только если это правда целое
-# (int-поле с мусором роняет разбор конфига)
+# q is a quoted string; n is a number, and only if it really is an integer
+# (an int field with garbage breaks config parsing)
 q() { printf '%s' "${1:-}" | yaml_quote; }
 n() { case "${1:-}" in ''|*[!0-9]*) printf '' ;; *) printf '%s' "$1" ;; esac; }
 
-# предупреждения уходят в вывод YAML-комментариями — видно в панели
+# warnings go into the output as YAML comments, so they are visible in the panel
 WARN=""
 warn() { WARN="$WARN# ⚠ $1
 "; }
@@ -32,11 +32,11 @@ read_body | sed 's/\r$//' > "$SRC"
 trap 'rm -f "$PFX"*' EXIT
 
 if [ ! -s "$SRC" ]; then
-  send_json "400 Bad Request"; printf '{"ok":false,"output":"пустой ввод"}'; exit 0
+  send_json "400 Bad Request"; printf '{"ok":false,"output":"%s"}' "$(L 'пустой ввод' 'empty input' '输入为空')"; exit 0
 fi
 
 # ─────────────── AWG / WireGuard ───────────────
-# shellcheck disable=SC2034  # awg-параметры читаются через eval
+# shellcheck disable=SC2034  # awg parameters are read via eval
 parse_awg_config() {
   local config_file="$1"
   local awg_name="${2:-$(basename "$config_file" .conf)}"
@@ -54,11 +54,13 @@ read_cfg() {
   local address; address=$(read_cfg "Address")
   local mtu; mtu=$(read_cfg "MTU")
   local keepalive; keepalive=$(read_cfg "PersistentKeepalive")
-  # 3.0 разрешает диапазон, mihomo — только int. Берём нижнюю границу:
-  # чаще keepalive = лишний трафик, зато NAT жив.
+  # 3.0 allows a range, mihomo only an int. Take the lower bound:
+  # keepalive more often = extra traffic, but the NAT stays alive.
   case "$keepalive" in
     *-*)
-      warn "PersistentKeepalive «$keepalive» — диапазон; взята нижняя граница ${keepalive%%-*} (mihomo принимает одно число)"
+      warn "$(L "PersistentKeepalive «$keepalive» — диапазон; взята нижняя граница ${keepalive%%-*} (mihomo принимает одно число)" \
+               "PersistentKeepalive '$keepalive' is a range; took the lower bound ${keepalive%%-*} (mihomo accepts a single number)" \
+               "PersistentKeepalive「$keepalive」是一个范围；已取下限 ${keepalive%%-*}（mihomo 只接受单个数字）")"
       keepalive="${keepalive%%-*}"
       ;;
   esac
@@ -73,8 +75,8 @@ read_cfg() {
   local j1; j1=$(read_cfg "J1");         local j2; j2=$(read_cfg "J2");         local j3; j3=$(read_cfg "J3")
   local itime; itime=$(read_cfg "ITime")
 
-  # ── AmneziaWG 3.0. Значения кроме ключа могут быть диапазоном "a-b",
-  # поэтому в mihomo это строковые поля.
+  # ── AmneziaWG 3.0. Values other than the key may be a range "a-b",
+  # so in mihomo these are string fields.
   local hp_key; hp_key=$(read_cfg "HeaderProtectionKey")
   local content_padding; content_padding=$(read_cfg "ContentPaddingAddition")
   local rekey_after; rekey_after=$(read_cfg "RekeyAfterTime")
@@ -95,7 +97,7 @@ read_cfg() {
     0|false|no|off) disable_cookies=false ;;
     *) disable_cookies="" ;;
   esac
-  # override для 3.0 без v3-параметров: строка AwgVersion = 3 в .conf
+  # override for 3.0 without v3 parameters: the line AwgVersion = 3 in the .conf
   local awg_version; awg_version=$(read_cfg "AwgVersion")
 
   local public_key; public_key=$(read_cfg "PublicKey")
@@ -144,7 +146,7 @@ read_cfg() {
     allowed_ips_yaml='"0.0.0.0/0", "::/0"'
   fi
 
-  # v3-реализация включается только version: 3; иначе legacy (1.5/2.0)
+  # the v3 implementation is enabled only by version: 3; otherwise legacy (1.5/2.0)
   local awg3=0
   for v in "$hp_key" "$content_padding" "$rekey_after" "$rekey_timeout" \
            "$reject_after" "$keepalive_timeout" "$max_handshakes" "$random_trailers" "$disable_cookies"; do
@@ -157,20 +159,24 @@ read_cfg() {
   esac
 
   if [ "$awg3" -eq 1 ]; then
-    # J1-J3/ITime вырезаны из 3.0, а UAPI роняет peer на неизвестном ключе
+    # J1-J3/ITime were cut from 3.0, and UAPI drops the peer on an unknown key
     if [ -n "$j1$j2$j3$itime" ]; then
-      warn "AmneziaWG 3.0: параметры J1-J3/ITime из 1.5 удалены — выброшены (иначе peer не поднимется)"
+      warn "$(L "AmneziaWG 3.0: параметры J1-J3/ITime из 1.5 удалены — выброшены (иначе peer не поднимется)" \
+               "AmneziaWG 3.0: the J1-J3/ITime parameters from 1.5 were removed, so they are dropped (otherwise the peer won't come up)" \
+               "AmneziaWG 3.0：1.5 版的 J1-J3/ITime 参数已移除，因此被丢弃（否则 peer 无法启动）")"
       j1=""; j2=""; j3=""; itime=""
     fi
-    # S1-S4 идут как nonce для header protection: ядро требует >= 12
+    # S1-S4 serve as the nonce for header protection: the core requires >= 12
     if [ -n "$hp_key" ]; then
       for v in s1 s2 s3 s4; do
         eval "val=\$$v"
-        # отсутствующий S* не предупреждение: ядро возьмёт его дефолт
+        # a missing S* is not a warning: the core uses its default
         [ -n "$val" ] || continue
         case "$val" in *[!0-9]*) val=0 ;; esac
         if [ "$val" -lt 12 ]; then
-          warn "$v=$val: при HeaderProtectionKey ядро требует S1-S4 >= 12, иначе peer не стартует"
+          warn "$v=$val: $(L "при HeaderProtectionKey ядро требует S1-S4 >= 12, иначе peer не стартует" \
+                            "with HeaderProtectionKey the core requires S1-S4 >= 12, otherwise the peer won't start" \
+                            "使用 HeaderProtectionKey 时内核要求 S1-S4 >= 12，否则 peer 无法启动")"
         fi
       done
     fi
@@ -243,7 +249,7 @@ read_cfg() {
 
   if [ "$has_awg_param" -eq 1 ]; then
     echo "    amnezia-wg-option:"
-    # jc/jmin/jmax/s*/h*/j*/itime — int; i1-i5 — строки-шаблоны пакетов
+    # jc/jmin/jmax/s*/h*/j*/itime are ints; i1-i5 are packet template strings
     for v in jc jmin jmax s1 s2 s3 s4 h1 h2 h3 h4; do
       eval "val=\$$v"
       [ -n "$(n "$val")" ] && echo "      $v: $(n "$val")"
@@ -258,7 +264,7 @@ read_cfg() {
     done
     if [ "$awg3" -eq 1 ]; then
       echo "      version: 3"
-      # кавычим: иначе YAML отдал бы 22-30 строкой, а 30 — числом
+      # quote it: otherwise YAML would give 22-30 as a string but 30 as a number
       [ -n "$hp_key" ]            && printf '      header-protection-key: %s\n'   "$(q "$hp_key")"
       [ -n "$content_padding" ]   && printf '      content-padding-addition: %s\n' "$(q "$content_padding")"
       [ -n "$rekey_after" ]       && printf '      rekey-after-time: %s\n'         "$(q "$rekey_after")"
@@ -555,7 +561,9 @@ case "$KIND" in
 esac
 
 if [ "$RC" -ne 0 ] || [ -z "$OUT" ]; then
-  MSG="Не удалось распознать конфиг как «$KIND». Проверьте, что вставлен корректный $KIND-конфиг."
+  MSG="$(L "Не удалось распознать конфиг как «$KIND». Проверьте, что вставлен корректный $KIND-конфиг." \
+           "Couldn't parse the config as '$KIND'. Check that you pasted a valid $KIND config." \
+           "无法将配置识别为「$KIND」。请检查粘贴的是否为有效的 $KIND 配置。")"
   send_json "200 OK"
   printf '{"ok":false,"output":"%s"}' "$(printf '%s' "$MSG" | json_escape)"
   exit 0

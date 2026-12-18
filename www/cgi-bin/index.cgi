@@ -1,7 +1,7 @@
 #!/bin/sh
-# «/» без index.html в вебруте попадает сюда (busybox httpd: cgi-bin/index.cgi).
-# Живая сессия или WEB_AUTH=off -> панель; иначе страница входа со статусом 401.
-# Шаблоны лежат в /www (вне вебрута), поэтому без сессии их не получить.
+# "/" with no index.html in the webroot lands here (busybox httpd: cgi-bin/index.cgi).
+# A live session or WEB_AUTH=off -> the panel; otherwise the login page with status 401.
+# The templates live in /www (outside the webroot), so they can't be fetched without a session.
 AUTH_PUBLIC=1
 . /www/cgi-bin/_lib.sh
 WEB_SRC="${WEB_SRC:-/www}"
@@ -11,7 +11,7 @@ case "${REQUEST_METHOD:-GET}" in
   *) send_text "405 Method Not Allowed"; echo "method not allowed"; exit 0 ;;
 esac
 
-page() {   # $1 статус, $2 файл
+page() {   # $1 status, $2 file
   printf 'Status: %s\r\n' "$1"
   printf 'Content-Type: text/html; charset=utf-8\r\n'
   printf 'Cache-Control: no-store\r\n'

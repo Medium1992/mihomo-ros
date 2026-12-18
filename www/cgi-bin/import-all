@@ -1,18 +1,18 @@
 #!/bin/sh
-# POST body = tar от export-all -> восстановление файлов.
+# POST body = a tar from export-all -> restore the files.
 # Returns: { "ok": bool, "output": "...", "written": N, "skipped": N }
-# Против tar-slip: tar -t отвергает «..»/абсолютные пути, распаковка в tmpfs,
-# на место копируется только basename, прошедший res_path.
-# config.yaml — последним и только если проходит mihomo -t.
+# Against tar-slip: tar -t rejects ".." and absolute paths, unpacking happens in tmpfs,
+# and only a basename that passes res_path is copied into place.
+# config.yaml goes last, and only if it passes mihomo -t.
 . /www/cgi-bin/_lib.sh
 . /www/cgi-bin/_guard.sh
 guard_json
 
-MAX_BYTES=8388608          # /dev/shm на роутере маленький
+MAX_BYTES=8388608          # /dev/shm on a router is small
 LEN="${CONTENT_LENGTH:-0}"
 if [ "$LEN" -gt "$MAX_BYTES" ] 2>/dev/null; then
   send_json "413 Payload Too Large"
-  printf '{"ok":false,"output":"архив больше %s байт"}' "$MAX_BYTES"
+  printf '{"ok":false,"output":"%s"}' "$(L "архив больше $MAX_BYTES байт" "archive is larger than $MAX_BYTES bytes" "归档大于 $MAX_BYTES 字节")"
   exit 0
 fi
 
@@ -25,28 +25,28 @@ trap 'rm -rf "$T"' EXIT
 
 read_body > "$T/in.tar"
 if [ ! -s "$T/in.tar" ]; then
-  send_json "400 Bad Request"; printf '{"ok":false,"output":"пустой архив"}'; exit 0
+  send_json "400 Bad Request"; printf '{"ok":false,"output":"%s"}' "$(L 'пустой архив' 'empty archive' '归档为空')"; exit 0
 fi
 
 LIST="$(tar -tf "$T/in.tar" 2>/dev/null)"
 if [ -z "$LIST" ]; then
   send_json "200 OK"
-  printf '{"ok":false,"output":"не похоже на tar-архив (или он пуст)"}'
+  printf '{"ok":false,"output":"%s"}' "$(L 'не похоже на tar-архив (или он пуст)' "doesn't look like a tar archive (or it is empty)" '看起来不是 tar 归档（或者为空）')"
   exit 0
 fi
-# «..» или абсолютный путь = попытка вылезти из каталога распаковки
+# ".." or an absolute path = an attempt to escape the unpack directory
 BAD=0
 printf '%s\n' "$LIST" | grep -q '^/'   && BAD=1
 printf '%s\n' "$LIST" | grep -q '\.\.' && BAD=1
 if [ "$BAD" = 1 ]; then
   send_json "400 Bad Request"
-  printf '{"ok":false,"output":"архив отклонён: в нём есть абсолютные пути или .."}'
+  printf '{"ok":false,"output":"%s"}' "$(L 'архив отклонён: в нём есть абсолютные пути или ..' 'archive rejected: it contains absolute paths or ..' '归档被拒绝：包含绝对路径或 ..')"
   exit 0
 fi
 
 tar -xf "$T/in.tar" -C "$T/x" 2>/dev/null || {
   send_json "200 OK"
-  printf '{"ok":false,"output":"не удалось распаковать архив"}'; exit 0; }
+  printf '{"ok":false,"output":"%s"}' "$(L 'не удалось распаковать архив' "couldn't unpack the archive" '无法解包归档')"; exit 0; }
 
 SRC="$T/x"
 
@@ -64,10 +64,10 @@ for key in scripts scripts-post proxy-providers provider-rules; do
     [ -f "$f" ] || continue
     bn="${f##*/}"
     if ! p="$(res_path "$key" "$bn")"; then
-      SKIPPED=$((SKIPPED + 1)); note "пропущен $key/$bn (недопустимое имя или расширение)"
+      SKIPPED=$((SKIPPED + 1)); note "$(L "пропущен $key/$bn (недопустимое имя или расширение)" "skipped $key/$bn (name or extension not allowed)" "已跳过 $key/$bn（文件名或扩展名不允许）")"
       continue
     fi
-    cp "$f" "$p" || { SKIPPED=$((SKIPPED + 1)); note "не записан $key/$bn"; continue; }
+    cp "$f" "$p" || { SKIPPED=$((SKIPPED + 1)); note "$(L "не записан $key/$bn" "not written $key/$bn" "未写入 $key/$bn")"; continue; }
     case "$key" in scripts|scripts-post) chmod +x "$p" 2>/dev/null || true ;; esac
     WRITTEN=$((WRITTEN + 1))
   done
@@ -77,21 +77,21 @@ CFG_MSG=""
 if [ -f "$SRC/config.yaml" ]; then
   if ! OUT="$(SAFE_PATHS="$TMPDIR_" mihomo -t -d "$MIHOMO_DIR" -f "$SRC/config.yaml" 2>&1)"; then
     SKIPPED=$((SKIPPED + 1))
-    CFG_MSG="config.yaml из архива НЕ применён — не проходит проверку: $(printf '%s' "$OUT" | head -n3 | tr '\n' ' ')"
+    CFG_MSG="$(L 'config.yaml из архива НЕ применён — не проходит проверку: ' 'config.yaml from the archive NOT applied, it fails validation: ' '归档中的 config.yaml 未应用，未通过校验：')$(printf '%s' "$OUT" | head -n3 | tr '\n' ' ')"
   else
     [ -f "$CONFIG" ] && cp "$CONFIG" "$MIHOMO_DIR/.config.bak"
     cp "$SRC/config.yaml" "$MIHOMO_DIR/.config.new" \
       && mv -f "$MIHOMO_DIR/.config.new" "$CONFIG"
     WRITTEN=$((WRITTEN + 1))
     if api PUT "/configs?force=false" "{\"path\":\"$CONFIG\"}" >/dev/null 2>&1; then
-      CFG_MSG="config.yaml восстановлен и применён"
+      CFG_MSG="$(L 'config.yaml восстановлен и применён' 'config.yaml restored and applied' 'config.yaml 已恢复并应用')"
     else
-      CFG_MSG="config.yaml восстановлен, но горячее применение не удалось — нажмите «Применить»"
+      CFG_MSG="$(L 'config.yaml восстановлен, но горячее применение не удалось — нажмите «Применить»' 'config.yaml restored, but the hot reload failed: press “Apply”' 'config.yaml 已恢复，但热重载失败：请点击「应用」')"
     fi
   fi
 fi
 
-MSG="Восстановлено файлов: $WRITTEN, пропущено: $SKIPPED"
+MSG="$(L "Восстановлено файлов: $WRITTEN, пропущено: $SKIPPED" "Files restored: $WRITTEN, skipped: $SKIPPED" "已恢复文件：$WRITTEN，已跳过：$SKIPPED")"
 [ -n "$CFG_MSG" ] && MSG="$MSG
 $CFG_MSG"
 [ -n "$NOTES" ] && MSG="$MSG
