@@ -42,9 +42,9 @@
 > 面板会显示警告横幅。会话保存在 cookie 中，直到你退出登录、7 天无操作或容器重启。
 > 参见 [安全](#-安全)。
 
-<img width="1264" height="1268" alt="Web 面板：配置编辑器" src="docs/screenshots/panel.png" />
+<img width="1264" height="1268" alt="Web 面板：配置编辑器" src="docs/screenshots/panel-zh.png" />
 
-<img width="1264" height="520" alt="Web 面板：登录页" src="docs/screenshots/login.png" />
+<img width="1264" height="520" alt="Web 面板：登录页" src="docs/screenshots/login-zh.png" />
 
 **页面：**
 

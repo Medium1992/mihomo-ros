@@ -64,7 +64,7 @@ button { cursor: pointer; }
 .login-hint { margin: 6px 0 0; color: var(--mute-2); font-size: 12px; }
 .login-hint kbd { font-family: var(--mono); color: var(--mute); background: var(--panel); padding: 0 5px; border-radius: 3px; }
 .login-hint { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 6px 12px; }
-.login-lang { display: inline-flex; gap: 2px; }
+.login-lang { display: inline-flex; gap: 2px; margin-left: auto; }   /* stays right-aligned when wrapped */
 .login-lang-btn {
   background: none; border: 0; padding: 0 5px; border-radius: 3px;
   color: var(--mute-2); font: 12px var(--mono);

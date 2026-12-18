@@ -42,9 +42,9 @@
 > предупреждение сверху. Сессия живёт в cookie до выхода, 7 дней без активности или до рестарта
 > контейнера. Подробнее — [Безопасность](#-безопасность).
 
-<img width="1264" height="1268" alt="Веб-панель: редактор конфига" src="docs/screenshots/panel.png" />
+<img width="1264" height="1268" alt="Веб-панель: редактор конфига" src="docs/screenshots/panel-ru.png" />
 
-<img width="1264" height="520" alt="Веб-панель: страница входа" src="docs/screenshots/login.png" />
+<img width="1264" height="520" alt="Веб-панель: страница входа" src="docs/screenshots/login-ru.png" />
 
 **Страницы:**
 
