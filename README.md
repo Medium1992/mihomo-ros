@@ -42,9 +42,9 @@ It edits files on disk and applies the config through mihomo's RESTful API — n
 > password is in use the panel shows a warning banner. The session lives in a cookie until you
 > log out, after 7 idle days, or until the container restarts. See [Security](#-security).
 
-<img width="1264" height="1268" alt="Web panel: config editor" src="docs/screenshots/panel.png" />
+<img width="1264" height="1268" alt="Web panel: config editor" src="docs/screenshots/panel-en.png" />
 
-<img width="1264" height="520" alt="Web panel: login page" src="docs/screenshots/login.png" />
+<img width="1264" height="520" alt="Web panel: login page" src="docs/screenshots/login-en.png" />
 
 **Pages:**
 
