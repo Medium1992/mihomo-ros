@@ -179,11 +179,14 @@ curl -b jar http://<ip>/cgi-bin/get-config
 
 **gVisor.** Обычные теги содержат ядро **без gVisor** — оно на ~9 МиБ меньше, а дефолтному конфигу (`tun.stack: system`) gVisor не нужен. Если используешь `tun.stack: gvisor` / `mixed` или исходящий Tailscale — бери тот же тег с суффиксом `-gvisor`: `latest-gvisor`, `amd64v1-gvisor`, `amd64v2-gvisor`, `<версия>-gvisor`.
 
+**Сжатые образы.** Для роутеров, где мало места (hAP ax² и подобные), бери тот же тег с суффиксом `-upx` или `-upx-gvisor`: `latest-upx`, `amd64v1-upx`, `<версия>-upx`, `latest-upx-gvisor`. Ядро сжато UPX и занимает на диске около 12 МиБ вместо 50 (на amd64 15–17). Взамен нужно больше памяти, и старт дольше: ядро распаковывается при каждом запуске, в том числе для проверки конфига. Обновляй такой образ целиком: обновление ядра из дашборда mihomo скачает обычное, несжатое ядро без gVisor.
+
 ```bash
 docker build -t mihomo-ros .                                  # amd64 = v3 по умолчанию
 docker build --build-arg AMD64VERSION=v1 -t mihomo-ros:amd64v1 .
 docker build --build-arg MIHOMO_VERSION=v1.19.27 -t mihomo-ros .
 docker build --build-arg MIHOMO_CUSTOM_CORE=1 --build-arg MIHOMO_FLAVOR=gvisor -t mihomo-ros:latest-gvisor .
+docker build --build-arg MIHOMO_CUSTOM_CORE=1 --build-arg MIHOMO_UPX=1 -t mihomo-ros:latest-upx .
 ```
 
 Локальная сборка по умолчанию берёт ядро upstream MetaCubeX (`MIHOMO_CUSTOM_CORE=0`), а оно всегда с gVisor; деление на обычный/`-gvisor` относится к ядру `mihomo-proxy-ros` (`MIHOMO_CUSTOM_CORE=1`, так собирает CI).

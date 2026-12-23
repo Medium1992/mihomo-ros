@@ -2,7 +2,16 @@
 # GET runtime status: { "running": bool, "version": "...", "config": "..." }
 . /www/cgi-bin/_lib.sh
 
-VER="$(mihomo -v 2>/dev/null | head -n1 | json_escape)"
+# The panel polls this every 7 s, and in the -upx images each start of the core
+# unpacks all of it into memory. So the version is kept in tmpfs and asked again
+# only when the core file is newer (a core update from the dashboard).
+VER_CACHE=/dev/shm/mihomo.version
+if [ ! -s "$VER_CACHE" ] || [ "$(command -v mihomo)" -nt "$VER_CACHE" ]; then
+  mihomo -v 2>/dev/null | head -n1 > "$VER_CACHE.$$"
+  touch -r "$(command -v mihomo)" "$VER_CACHE.$$" 2>/dev/null
+  mv -f "$VER_CACHE.$$" "$VER_CACHE"
+fi
+VER="$(json_escape < "$VER_CACHE")"
 
 # probe the API; /version returns {"version":"...","meta":true} when up
 if api GET "/version" >/dev/null 2>&1; then

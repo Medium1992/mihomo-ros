@@ -179,11 +179,14 @@ curl -b jar http://<ip>/cgi-bin/get-config
 
 **gVisor。** 常规标签附带的内核**不含 gVisor**——体积小约 9 MiB，默认配置（`tun.stack: system`）也不需要它。如果使用 `tun.stack: gvisor` / `mixed` 或 Tailscale 出站，请拉取带 `-gvisor` 后缀的同名标签：`latest-gvisor`、`amd64v1-gvisor`、`amd64v2-gvisor`、`<version>-gvisor`。
 
+**压缩镜像。** 如果路由器存储空间不足（hAP ax² 等），请拉取带 `-upx` 或 `-upx-gvisor` 后缀的同名标签：`latest-upx`、`amd64v1-upx`、`<version>-upx`、`latest-upx-gvisor`。内核经 UPX 压缩，占用约 12 MiB 存储空间，而不是 50 MiB（amd64 为 15–17 MiB）。代价是占用更多内存、启动更慢：内核每次启动都要解压，校验配置时也是如此。请整体更新这类镜像：从 mihomo 仪表盘更新内核会下载不带 gVisor 的普通未压缩内核。
+
 ```bash
 docker build -t mihomo-ros .                                  # amd64 默认为 v3
 docker build --build-arg AMD64VERSION=v1 -t mihomo-ros:amd64v1 .
 docker build --build-arg MIHOMO_VERSION=v1.19.27 -t mihomo-ros .
 docker build --build-arg MIHOMO_CUSTOM_CORE=1 --build-arg MIHOMO_FLAVOR=gvisor -t mihomo-ros:latest-gvisor .
+docker build --build-arg MIHOMO_CUSTOM_CORE=1 --build-arg MIHOMO_UPX=1 -t mihomo-ros:latest-upx .
 ```
 
 本地构建默认使用上游 MetaCubeX 内核（`MIHOMO_CUSTOM_CORE=0`），它始终包含 gVisor；普通/`-gvisor` 的区分只适用于 `mihomo-proxy-ros` 内核（`MIHOMO_CUSTOM_CORE=1`，CI 使用）。

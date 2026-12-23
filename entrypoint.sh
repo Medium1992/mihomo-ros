@@ -141,10 +141,22 @@ trap fast_shutdown TERM INT
 # ---- 4. mihomo supervisor (secondary) ------------------------
 # Never takes the panel down. If the config is broken, mihomo exits; wait and try
 # again; as soon as a valid config is saved in the panel, the next start succeeds.
+# `mihomo -v` also unpacks the whole core in the -upx images, so the version is kept
+# in tmpfs and asked again only when the core file is newer. The panel reads it too.
+core_version() {
+  _vc=/dev/shm/mihomo.version
+  if [ ! -s "$_vc" ] || [ "$(command -v mihomo)" -nt "$_vc" ]; then
+    mihomo -v 2>/dev/null | head -n1 > "$_vc.tmp"
+    # the core's own mtime: the router's clock may be behind until NTP answers
+    touch -r "$(command -v mihomo)" "$_vc.tmp" 2>/dev/null
+    mv -f "$_vc.tmp" "$_vc"
+  fi
+  cat "$_vc"
+}
 mihomo_supervisor() {
   while true; do
     if [ -f "$CONFIG" ]; then
-      log "starting mihomo ($(mihomo -v 2>/dev/null | head -n1))"
+      log "starting mihomo ($(core_version))"
       mihomo -d "$MIHOMO_DIR" -f "$CONFIG"
       log "mihomo exited ($?) — fix the config in the web UI, retrying in 5s"
     else
@@ -156,16 +168,52 @@ mihomo_supervisor() {
 mihomo_supervisor &
 
 # ---- 5. POST-start scripts (after mihomo is up) --------------
-# wait for the mihomo process to appear (up to ~30s), give it a second to initialize,
-# then run the post hooks once. Doesn't block the panel start.
+# Wait until the core is up (with a broken config it exits and the supervisor starts
+# it again every 5 s; the config may be fixed much later), then run the post hooks
+# once. Doesn't block the panel start. A living process is not enough: in the -upx
+# images it unpacks itself for several seconds before it even reads the config.
+#
+# The kernel drops the routes into the TUN together with the device, and the device
+# is created anew when the core restarts or its tun settings change. So the
+# routes the hooks have added are remembered and put back; the hooks themselves are
+# not repeated, a user's script may not expect a second run.
+TUN_DEV=Meta
+tun_index() { ip -o link show dev "$TUN_DEV" 2>/dev/null | cut -d: -f1; }
+restore_tun_routes() {   # $1 routes, one per line; 1 if any of them can't be added yet
+  while IFS= read -r _route; do
+    # shellcheck disable=SC2086  # the route is a list of arguments
+    ip route replace $_route dev "$TUN_DEV" 2>/dev/null || return 1
+  done <<EOF
+$1
+EOF
+}
+core_ready() {   # the TUN exists or the API listens: the config has been accepted
+  [ -n "$(tun_index)" ] && return 0
+  _port="$(sed -n 's/^external-controller:.*:\([0-9]\{1,5\}\).*/\1/p' "$CONFIG" 2>/dev/null | head -n1)"
+  grep -q ":$(printf '%04X' "${_port:-9090}") [0-9A-F]*:0000 0A" /proc/net/tcp /proc/net/tcp6 2>/dev/null
+}
 post_runner() {
-  i=0
-  while [ "$i" -lt 30 ]; do
-    pidof mihomo >/dev/null 2>&1 && break
-    i=$((i + 1)); sleep 1
+  core_pid=; same=0
+  while :; do
+    seen="$(pidof mihomo 2>/dev/null)"
+    if [ -n "$seen" ] && [ "$seen" = "$core_pid" ]; then same=$((same+1)); else same=0; core_pid="$seen"; fi
+    { [ "$same" -ge 1 ] && core_ready; } && break
+    [ "$same" -ge 30 ] && break   # neither a TUN nor an API in the config
+    sleep 1
   done
-  sleep 2
   run_scripts "$SCRIPTS_POST_DIR" post
+
+  # "default via 100.64.0.1 table 110"; the kernel adds its own routes itself
+  routes="$(ip route show table all dev "$TUN_DEV" 2>/dev/null | grep -v 'proto kernel' | sed 's/ linkdown//')"
+  [ -n "$routes" ] || return 0
+  index="$(tun_index)"
+  while sleep 3; do
+    now="$(tun_index)"
+    { [ -n "$now" ] && [ "$now" != "$index" ]; } || continue
+    restore_tun_routes "$routes" || continue
+    index="$now"
+    log "$TUN_DEV was created anew, its routes are restored"
+  done
 }
 post_runner &
 
