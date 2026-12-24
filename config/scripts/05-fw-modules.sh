@@ -18,7 +18,11 @@ if ! lsmod | grep -q nf_tables; then
     ln -sf /usr/sbin/iptables-legacy-save    /usr/sbin/iptables-save
     ln -sf /usr/sbin/iptables-legacy-restore /usr/sbin/iptables-restore
   fi
-  echo "[fw] backend: iptables-legacy"
+  if iptables -V >/dev/null 2>&1; then
+    echo "[fw] backend: iptables-legacy"
+  else
+    echo "[fw] ERROR: iptables is not installed, traffic will not be intercepted. It is downloaded at the first start: give the container internet and DNS, then restart it"
+  fi
 else
   if ! apk info -e nftables >/dev/null 2>&1; then
     echo "[fw] nf_tables present -> installing nftables"
