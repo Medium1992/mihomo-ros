@@ -189,7 +189,7 @@ EOF
 }
 core_ready() {   # the TUN exists or the API listens: the config has been accepted
   [ -n "$(tun_index)" ] && return 0
-  _port="$(sed -n 's/^["'\'']\{0,1\}external-controller["'\'']\{0,1\}[[:space:]]*:.*:\([0-9]\{1,5\}\).*/\1/p' "$CONFIG" 2>/dev/null | head -n1)"
+  _port="$(sed -n 's/^ *["'\'']\{0,1\}external-controller["'\'']\{0,1\}[[:space:]]*:.*:\([0-9]\{1,5\}\).*/\1/p' "$CONFIG" 2>/dev/null | head -n1)"
   grep -q ":$(printf '%04X' "${_port:-9090}") [0-9A-F]*:0000 0A" /proc/net/tcp /proc/net/tcp6 2>/dev/null
 }
 post_runner() {

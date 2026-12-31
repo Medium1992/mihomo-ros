@@ -32,6 +32,9 @@ _yaml() {
       digits["x"] = 2; digits["u"] = 4; digits["U"] = 8
     }
     NR == 1 { sub(/^\357\273\277/, "") }
+    # the whole document may be indented; what is deeper than its first key is nested
+    !seen && !/^[ \t\r]*(#|$)/ && !/^(---|%)/ { seen = 1; match($0, /^ */); root = RLENGTH }
+    root { if (substr($0, 1, root) !~ /^ *$/) next; $0 = substr($0, root + 1) }
     !match($0, "^(\"" key "\"|\047" key "\047|" key ")[ \t]*:([ \t\r]|$)") { next }
     {
       v = substr($0, RLENGTH + 1)
