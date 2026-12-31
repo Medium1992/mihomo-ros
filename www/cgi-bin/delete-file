@@ -8,8 +8,12 @@ path="$(res_path "$(query_get dir)" "$(query_get name)")" || {
   send_json "400 Bad Request"; printf '{"ok":false,"output":"bad request"}'; exit 0; }
 
 if [ -f "$path" ]; then
-  rm -f "$path"
-  send_json "200 OK"; printf '{"ok":true,"output":"deleted"}'
+  if rm -f "$path" 2>/dev/null && [ ! -e "$path" ]; then
+    send_json "200 OK"; printf '{"ok":true,"output":"deleted"}'
+  else
+    send_json "500 Internal Server Error"
+    printf '{"ok":false,"output":"%s"}' "$(L 'не удалось удалить файл' "couldn't delete the file" '无法删除文件' | json_escape)"
+  fi
 else
   send_json "404 Not Found"; printf '{"ok":false,"output":"not found"}'
 fi

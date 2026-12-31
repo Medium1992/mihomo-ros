@@ -13,7 +13,10 @@ rm -rf "$STAGE"; mkdir -p "$STAGE" || {
   send_text "500 Internal Server Error"; echo "no writable tmpdir"; exit 0; }
 trap 'rm -rf "$STAGE"' EXIT
 
-[ -f "$CONFIG" ] && cp "$CONFIG" "$STAGE/config.yaml"
+# a backup that lacks a file silently is worse than none
+fail() { send_text "500 Internal Server Error"; echo "$(L 'архив не собран, не удалось скопировать' "no archive, couldn't copy" '归档未生成，无法复制') $1"; exit 0; }
+
+[ ! -f "$CONFIG" ] || cp "$CONFIG" "$STAGE/config.yaml" 2>/dev/null || fail config.yaml
 
 for key in scripts scripts-post proxy-providers provider-rules; do
   d="$(res_dir "$key")" || continue
@@ -23,7 +26,7 @@ for key in scripts scripts-post proxy-providers provider-rules; do
     [ -f "$f" ] || continue
     bn="${f##*/}"
     res_ext_ok "$key" "$bn" || continue
-    cp "$f" "$STAGE/$key/$bn"
+    cp "$f" "$STAGE/$key/$bn" 2>/dev/null || fail "$key/$bn"
   done
   rmdir "$STAGE/$key" 2>/dev/null || true   # don't ship empty folders
 done

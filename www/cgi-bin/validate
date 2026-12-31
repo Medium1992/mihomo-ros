@@ -8,8 +8,10 @@ guard_json
 
 TMPDIR_="/dev/shm"; { [ -d "$TMPDIR_" ] && [ -w "$TMPDIR_" ]; } || TMPDIR_="/tmp"
 CAND="$TMPDIR_/.cfg-check.$$"
-read_body > "$CAND"
 trap 'rm -f "$CAND"' EXIT
+if ! receive "$CAND"; then
+  send_json "400 Bad Request"; printf '{"ok":false,"output":"%s"}' "$(cut_msg | json_escape)"; exit 0
+fi
 
 if [ ! -s "$CAND" ]; then
   send_json "400 Bad Request"

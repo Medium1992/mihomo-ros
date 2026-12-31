@@ -1,19 +1,27 @@
 #!/bin/sh
 # POST ?dir=<key>&name=<file>  body=content -> create/overwrite.
-# scripts get +x; provider files are plain data.
+# scripts get +x; provider files are plain data. The content is written beside the
+# file first: a cut request or a full disk leaves the old one as it was.
 . /www/cgi-bin/_lib.sh
 . /www/cgi-bin/_guard.sh
 guard_json
 
+bad() { send_json "$1"; printf '{"ok":false,"output":"%s"}' "$(printf '%s' "$2" | json_escape)"; exit 0; }
+
 dir="$(query_get dir)"
-path="$(res_path "$dir" "$(query_get name)")" || {
-  send_json "400 Bad Request"; printf '{"ok":false,"output":"bad request"}'; exit 0; }
+path="$(res_path "$dir" "$(query_get name)")" || bad "400 Bad Request" "bad request"
 
 mkdir -p "$(res_dir "$dir")"
-read_body > "$path"
+new="${path%/*}/.${path##*/}.$$"
+trap 'rm -f "$new"' EXIT
+receive "$new" || bad "400 Bad Request" "$(cut_msg)"
+# httpd doesn't tell an empty body from one that is lost, so an empty file is asked for
+[ -s "$new" ] || [ "$(query_get empty)" = 1 ] || bad "400 Bad Request" "empty request body"
+case "$path" in *.mrs) is_mrs "$new" || bad "400 Bad Request" "$(mrs_msg)" ;; esac
 case "$dir" in
-  scripts|scripts-post) chmod +x "$path" 2>/dev/null || true ;;
+  scripts|scripts-post) chmod +x "$new" 2>/dev/null || true ;;
 esac
+put "$new" "$path" || bad "500 Internal Server Error" "$(L 'не удалось записать файл, прежний остался на месте' "couldn't write the file, the old one is in place" '无法写入文件，旧文件保持不变')"
 
 send_json "200 OK"
 printf '{"ok":true,"output":"saved %s"}' "$(basename "$path" | json_escape)"

@@ -17,8 +17,10 @@ res_dir "$dir" >/dev/null || { send_json "400 Bad Request"; printf '{"ok":false,
 TMPDIR_="/dev/shm"; { [ -d "$TMPDIR_" ] && [ -w "$TMPDIR_" ]; } || TMPDIR_="/tmp"
 CAND="$TMPDIR_/.cand.$$"
 OUTMRS="$TMPDIR_/.out.$$.mrs"
-read_body > "$CAND"
 trap 'rm -f "$CAND" "$OUTMRS"' EXIT
+if ! receive "$CAND"; then
+  send_json "400 Bad Request"; printf '{"ok":false,"output":"%s"}' "$(cut_msg | json_escape)"; exit 0
+fi
 
 if [ ! -s "$CAND" ]; then
   send_json "400 Bad Request"; printf '{"ok":false,"output":"empty content"}'; exit 0

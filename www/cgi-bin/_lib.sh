@@ -11,8 +11,9 @@ CONFIG="${CONFIG:-$MIHOMO_DIR/config.yaml}"
 # core before the swap, so the hot reload doesn't hit 401.
 _yaml() {
   sed -n "s/^$1:[[:space:]]*//p" "$CONFIG" 2>/dev/null | head -n1 \
-    | sed -e 's/\r$//' -e 's/[[:space:]]*$//' \
-          -e 's/^"\(.*\)"$/\1/' -e "s/^'\(.*\)'\$/\1/"
+    | sed -e 's/\r$//' -e 's/^"\([^"]*\)".*$/\1/' -e t \
+          -e "s/^'\([^']*\)'.*\$/\1/" -e t \
+          -e 's/[[:space:]]#.*$//' -e 's/[[:space:]]*$//'
 }
 _ec="$(_yaml external-controller)"
 API_HOST=127.0.0.1                                  # the core is always local
@@ -23,15 +24,46 @@ API_SECRET="$(_yaml secret)"
 # read the raw request body into stdout (CONTENT_LENGTH bytes)
 read_body() {
   len="${CONTENT_LENGTH:-0}"
-  [ "$len" -gt 0 ] 2>/dev/null && head -c "$len" || true
+  if [ "$len" -gt 0 ] 2>/dev/null; then head -c "$len"; fi
 }
+
+# receive FILE: the whole request body into FILE. 1 if it came cut (the
+# connection broke) or couldn't be written: a part of a YAML file is often a valid
+# YAML file, nothing later would notice.
+receive() {
+  RECEIVED=cut
+  case "${CONTENT_LENGTH:-0}" in *[!0-9]*) return 1 ;; esac
+  read_body > "$1" 2>/dev/null || { RECEIVED=nowhere; return 1; }
+  [ "$(wc -c < "$1" | tr -d ' ')" -eq "${CONTENT_LENGTH:-0}" ]
+}
+cut_msg() {   # why receive failed
+  if [ "${RECEIVED:-cut}" = nowhere ]; then L 'некуда записать данные, ничего не изменено' 'no room to write the data, nothing is changed' '没有空间写入数据，未做任何更改'
+  else L 'запрос пришёл не целиком, ничего не изменено' 'the request came cut, nothing is changed' '请求不完整，未做任何更改'; fi
+}
+
+# put NEW DEST: NEW, a file in DEST's own directory, takes DEST's place at once.
+# 1 and no NEW if that fails; DEST is then as it was.
+put() { mv -f "$1" "$2" 2>/dev/null || { rm -f "$1"; return 1; }; }
+
+# install_file SRC DEST: a copy of SRC beside DEST first, then put. A full disk leaves
+# the old file whole.
+install_file() {
+  _n="${2%/*}/.${2##*/}.$$"
+  if cp "$1" "$_n" 2>/dev/null && cmp -s "$1" "$_n"; then put "$_n" "$2"
+  else rm -f "$_n"; return 1; fi
+}
+
+# .mrs is a zstd stream. Anything else under that name is not a rule set, and there is
+# no text of it to restore it from.
+is_mrs() { [ "$(head -c 4 "$1" 2>/dev/null | od -An -tx1 | tr -d ' \n')" = 28b52ffd ]; }
+mrs_msg() { L 'это не двоичный набор правил .mrs' "this isn't a binary .mrs rule set" '这不是二进制 .mrs 规则集'; }
 
 # escape stdin as a JSON string value (without surrounding quotes)
 json_escape() {
   # strip ANSI escapes, then escape JSON specials, collapse newlines to \n
-  sed 's/\x1b\[[0-9;]*m//g' \
+  sed 's/\x1b\[[0-9;]*m//g' | tr -d '\000-\010\013\014\016-\037' \
     | awk 'BEGIN{ORS=""}
-        { gsub(/\\/,"\\\\"); gsub(/"/,"\\\"");
+        { gsub(/\\/,"\\\\\\\\"); gsub(/"/,"\\\"");   # busybox awk makes one backslash of four
           gsub(/\t/,"\\t"); gsub(/\r/,"");
           if (NR>1) printf "\\n";
           printf "%s", $0 }'
@@ -134,6 +166,56 @@ api() {
     *)  return 1 ;;
   esac
 }
+
+# apply_config FILE FORCE: FILE, already checked by mihomo -t, becomes config.yaml and
+# the core takes it. One way for the editor and for a restored backup.
+#   APPLY_STAGE  save    couldn't be written, the old config is in place (1)
+#                restart external-controller/secret changed, the core restarts (0)
+#                apply   taken by a hot reload (0), or saved but not taken (1)
+#   APPLY_OUT    what the core said
+# force is chosen by the panel:
+#   false: SOFT, updates proxies/groups/rules/dns; inbound listeners/ports/TUN are NOT
+#          recreated (client sockets survive);
+#   true:  FULL, recreates listeners/ports/TUN too (needed when changing
+#          mixed-port/allow-lan/bind-address/tun/listeners), drops connections.
+apply_config() {
+  APPLY_OUT=""
+  # one at a time: two saves would swap the file under each other's reload
+  exec 9> "${TMPDIR_:-/tmp}/.apply.lock" && flock 9 2>/dev/null
+
+  # external-controller/secret of the running core, BEFORE the swap
+  _oec="$(_yaml external-controller)"; _osec="$(_yaml secret)"
+  [ -f "$CONFIG" ] && install_file "$CONFIG" "$MIHOMO_DIR/.config.bak"
+  APPLY_STAGE=save
+  install_file "$1" "$CONFIG" || return 1
+
+  # external-controller/secret are NOT applied hot (the core's RESTful server starts once,
+  # with the process). If they changed, restart mihomo: kill -> the supervisor brings it
+  # back with the new config. Otherwise the panel would move to the new port while the
+  # core stayed on the old one -> "core unavailable".
+  APPLY_STAGE=restart
+  if [ "$_oec" != "$(_yaml external-controller)" ] || [ "$_osec" != "$(_yaml secret)" ]; then
+    restart_core; return 0
+  fi
+
+  # hot reload via the RESTful API (API_SECRET was read at source time: the secret of the
+  # still-running core, so there is no 401).
+  APPLY_STAGE=apply
+  APPLY_OUT="$(api PUT "/configs?force=$2" "{\"path\":\"$CONFIG\"}" 2>&1)" && return 0
+  # A core that is down, or listens elsewhere (its config was changed past the panel), can't
+  # be told of this one: a start takes it. One that listens may be busy with the reload.
+  if ! api_listens; then
+    APPLY_STAGE=restart; restart_core; return 0
+  fi
+  return 1
+}
+api_listens() {
+  grep -q ":$(printf '%04X' "$API_PORT") [0-9A-F]*:0000 0A" /proc/net/tcp /proc/net/tcp6 2>/dev/null
+}
+# shellcheck disable=SC2046  # pidof may return several PIDs
+restart_core() { kill -9 $(pidof mihomo) 2>/dev/null || true; }
+restart_msg() { L 'Ядро перезапускается (несколько секунд).' 'The core is restarting (a few seconds).' '内核正在重启（需要几秒钟）。'; }
+unsaved_msg() { L 'не удалось записать config.yaml, прежний остался на месте' "couldn't write config.yaml, the old one is in place" '无法写入 config.yaml，旧文件保持不变'; }
 
 # ── web panel sessions ─────────────────────────────────────────
 # Login by cookie sid=<64 hex>; a session = the file $SESSION_DIR/<token> with the

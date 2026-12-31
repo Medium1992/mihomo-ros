@@ -100,6 +100,9 @@
   let view = "yaml";        // "yaml" | <resource key>
   let dirty = false;
   function setDirty(v) { dirty = v; $("tabDirty").hidden = !v; }
+  // An answer may come after the user has moved on. edits counts what is typed, opened
+  // what the editor was given to show; an answer that finds either changed is late.
+  let edits = 0, opened = 0;
   let busy = false;
   let curFile = null;       // selected file (resource views)
   const store = {};         // per-view buffers
@@ -113,6 +116,7 @@
   // yaml: ONE master text; the editor shows either the whole config or a slice
   // of one section (by upstream top-level key). Slice edits are spliced back.
   let cfgFull = "";
+  let cfgKnown = false;     // cfgFull is the config or what the user wrote, not a blank still to be filled
   let cfgSel = null;        // null = whole config; otherwise the section id (key)
   let secBefore = "", secAfter = "";
   // sections = mihomo top-level keys (upstream). "general" holds the common scalars.
@@ -231,8 +235,9 @@
     });
   }
   code.addEventListener("input", () => {
-    setDirty(true); renderGutter();
+    edits++; setDirty(true); renderGutter();
     if (view === "yaml") {
+      cfgKnown = true;
       if (cfgSel === null) cfgFull = code.value;
       else if (cfgSel === "general") cfgFull = rebuildFromGeneral(code.value);
       else cfgFull = spliceSection(code.value);
@@ -328,6 +333,7 @@
 
   /* ════════════════ YAML view ════════════════ */
   async function loadConfig() {
+    const seq = ++opened, before = edits;
     try {
       const r = authCheck(await fetch("/cgi-bin/get-config", { cache: "no-store" }));
       const body = await r.text();
@@ -335,14 +341,16 @@
       // or an error page; don't let that into the editor
       if (!r.ok) throw new Error(t("err.http", { what: "get-config", status: r.status }));
       if (/^#!\s*\/|^<(!doctype|html)/i.test(body.trim())) throw new Error(t("err.notYaml"));
+      if (seq !== opened || before !== edits) return;
       // normalize the tail: one final newline, no trailing blank lines
       cfgFull = body.replace(/[ \t\r\n]+$/, "") + "\n";
+      cfgKnown = true;
       setDirty(false);
       buildSectionList();
       if (cfgSel !== null && sectionPresent(cfgSel)) selectSection(cfgSel);
       else selectWhole();
       setConsole(t("out.title"), t("cfg.loaded"), "muted");
-    } catch (e) { setConsole(t("title.error"), t("cfg.loadFail") + e, "err"); }
+    } catch (e) { if (seq === opened) setConsole(t("title.error"), t("cfg.loadFail") + e, "err"); }
   }
 
   // top-level keys (column 0) with their blocks. Leading blank lines and
@@ -502,13 +510,16 @@
   }
   async function apply(force) {
     if (busy) return;
-    const hard = force === true;
+    const hard = force === true, before = edits;
     setBusy(true);
     setConsole(t("a.applying"), t(hard ? "a.fullRun" : "a.softRun"), "muted");
     try {
       const j = await jsonFetch("/cgi-bin/save-config?force=" + (hard ? "true" : "false"), txtPost(cfgFull));
       if (j.ok) {
-        setDirty(false);
+        if (before === edits) {      // what was typed meanwhile is not saved
+          if (view === "yaml") setDirty(false);
+          else if (store.yaml) store.yaml.dirty = false;
+        }
         if (j.stage === "restart") {
           // external-controller/secret changed -> the supervisor restarts the core
           setConsole(t("a.restartTitle"), j.output || t("a.restarting"), "ok");
@@ -519,7 +530,7 @@
           showToast(t("a.toast"), "ok"); refreshStatus();
         }
       } else {
-        const stage = t(j.stage === "apply" ? "a.reloadFail" : "v.failed");
+        const stage = t(j.stage === "apply" ? "a.reloadFail" : j.stage === "save" ? "f.notSaved" : "v.failed");
         setConsole(stage, j.output || "unknown error", "err"); showToast(stage, "err");
       }
     } catch (e) { setConsole(t("title.error"), String(e), "err"); }
@@ -531,8 +542,10 @@
   const qs = (extra) => "dir=" + encodeURIComponent(view) + (extra || "");
 
   async function loadFileList() {
+    const from = view;
     let list = [];
     try { list = await jsonFetch("/cgi-bin/list-files?" + qs()); } catch { /* ignore */ }
+    if (view !== from) return;
     fileMeta = {};
     list.forEach((it) => { fileMeta[it.file] = { size: it.size, enabled: it.enabled }; });
     const ul = $("filesList"); ul.innerHTML = "";
@@ -575,6 +588,7 @@
   async function openFile(file) {
     if (dirty && curFile && curFile !== file &&
         !(await ui.confirm({ title: t("dirty.title"), text: t("dirty.openOther"), okText: t("btn.open"), danger: true }))) return;
+    const seq = ++opened, before = edits, from = view;
     if (isBin(file)) {
       curFile = file; setDirty(false);
       setBinMode(true, file);
@@ -583,27 +597,41 @@
       setConsole(t("bin.title"), t("bin.console", { file }), "muted");
       return;
     }
-    setBinMode(false);
     try {
       const r = authCheck(await fetch("/cgi-bin/get-file?" + qs("&name=" + encodeURIComponent(file)), { cache: "no-store" }));
       if (!r.ok) throw new Error(t("err.http", { what: "get-file", status: r.status }));
-      code.value = await r.text();
+      const text = await r.text();
+      if (seq !== opened || view !== from) return;
+      if (before !== edits) { showToast(t("dirty.title"), "err"); return; }   // typed while it loaded
+      setBinMode(false);
+      code.value = text;
       curFile = file; setDirty(false); renderGutter();
       $("cfgPath").textContent = res().dir + "/" + file;
       setResPath(file);
       setConsole(t("f.title"), file, "muted"); markSel();
-    } catch (e) { setConsole(t("title.error"), String(e), "err"); }
+    } catch (e) { if (seq === opened) setConsole(t("title.error"), String(e), "err"); }
   }
 
+  // The editor holds no text of a .mrs, only that of the file before it. The buttons
+  // are off then, the keys are not.
+  function editable(pickMsg) {
+    if (busy || !isRes(view)) return false;
+    if (!curFile) { showToast(t(pickMsg), "err"); return false; }
+    if (binMode || isBin(curFile)) { showToast(t("f.mrsNoToast"), "err"); return false; }
+    return true;
+  }
   async function saveFile() {
-    if (busy) return;
-    if (!curFile) { showToast(t("f.pickFirst"), "err"); return; }
+    if (!editable("f.pickFirst")) return;
+    const file = curFile, from = view, text = code.value, before = edits;
     setBusy(true);
     try {
-      const j = await jsonFetch("/cgi-bin/save-file?" + qs("&name=" + encodeURIComponent(curFile)), txtPost(code.value));
+      const j = await jsonFetch("/cgi-bin/save-file?" + qs("&name=" + encodeURIComponent(file)) + (text ? "" : "&empty=1"), txtPost(text));
       if (j.ok) {
-        setDirty(false); $("cfgPath").textContent = res().dir + "/" + curFile;
-        setConsole(t("f.saved"), curFile, "ok"); showToast(t("f.savedToast"), "ok"); loadFileList();
+        const here = view === from && curFile === file;
+        if (here && before === edits) { setDirty(false); $("cfgPath").textContent = res().dir + "/" + file; }
+        else if (!here && store[from] && store[from].curFile === file && before === edits) store[from].dirty = false;
+        setConsole(t("f.saved"), file, "ok"); showToast(t("f.savedToast"), "ok");
+        if (isRes(view)) loadFileList();
       }
       else { setConsole(t("title.error"), j.output || "unknown", "err"); showToast(t("f.notSaved"), "err"); }
     } catch (e) { setConsole(t("title.error"), String(e), "err"); }
@@ -611,8 +639,7 @@
   }
 
   async function validateFile() {
-    if (busy) return;
-    if (!curFile) { showToast(t("f.pick"), "err"); return; }
+    if (!editable("f.pick")) return;
     setBusy(true);
     setConsole(t("v.checking"), t(res().kind === "sh" ? "f.runSh" : "f.runMihomo"), "muted");
     try {
@@ -625,16 +652,18 @@
 
   async function toggleFile() {
     if (busy || !curFile) { if (!curFile) showToast(t("f.pickScript"), "err"); return; }
+    const from = view;
     setBusy(true);
     try {
       const j = await jsonFetch("/cgi-bin/toggle-file?" + qs("&name=" + encodeURIComponent(curFile)), { method: "POST" });
       if (j.ok) {
-        curFile = j.file;
+        if (view !== from) { delete store[from]; return; }     // it is read anew there
+        opened++; curFile = j.file;
         setConsole(t("f.script"), t(j.enabled ? "f.enabledFile" : "f.disabledFile", { file: j.file }), "ok");
         showToast(t(j.enabled ? "f.enabled" : "f.disabled"), "ok");
         $("cfgPath").textContent = res().dir + "/" + j.file;
         loadFileList();
-      } else { setConsole(t("title.error"), j.output || "unknown", "err"); }
+      } else { setConsole(t("title.error"), j.output || "unknown", "err"); showToast(t("title.error"), "err"); }
     } catch (e) { setConsole(t("title.error"), String(e), "err"); }
     finally { setBusy(false); }
   }
@@ -642,12 +671,14 @@
   async function deleteFile() {
     if (busy || !curFile) { if (!curFile) showToast(t("f.pickFile"), "err"); return; }
     if (!(await ui.confirm({ title: t("f.delTitle", { file: curFile }), text: t("f.delText"), okText: t("btn.delete"), danger: true }))) return;
+    const from = view;
     setBusy(true);
     try {
       const j = await jsonFetch("/cgi-bin/delete-file?" + qs("&name=" + encodeURIComponent(curFile)), { method: "POST" });
       if (j.ok) {
         showToast(t("f.deleted"), "ok");
-        setBinMode(false);
+        if (view !== from) { delete store[from]; return; }
+        opened++; setBinMode(false);
         curFile = null; code.value = ""; setDirty(false); renderGutter();
         $("cfgPath").textContent = t("f.noFile"); setResPath(null);
         setConsole(t("out.title"), t("f.deletedOut"), "muted"); loadFileList();
@@ -668,7 +699,7 @@
       return;
     }
     if (r.kind === "sh" && !/\.sh$/.test(name)) name += ".sh";
-    setBinMode(false);
+    opened++; setBinMode(false);
     curFile = name;
     code.value = r.tpl;
     setDirty(true); renderGutter();
@@ -727,7 +758,7 @@
     }
     if (!isRes(view)) { showToast(t("dl.nothing"), "err"); return; }
     if (!curFile) { showToast(t("dl.pickFirst"), "err"); return; }
-    if (binMode) { downloadBinary(curFile); return; }
+    if (binMode || isBin(curFile)) { downloadBinary(curFile); return; }
     saveText(curFile, code.value);
     showToast(t("dl.done", { file: curFile }), "ok");
   }
@@ -749,6 +780,7 @@
     if (view === "yaml") {
       pickFile(".yaml,.yml,text/*", async (text) => {
         if (dirty && !(await ui.confirm({ title: t("dirty.title"), text: t("dirty.replace"), okText: t("btn.replace"), danger: true }))) return;
+        opened++; edits++; cfgKnown = true;
         cfgFull = String(text).replace(/\r\n/g, "\n").replace(/[ \t\r\n]+$/, "") + "\n";
         setDirty(true);
         buildSectionList(); selectWhole();
@@ -766,7 +798,7 @@
       }
       if (isBin(name)) { await uploadBinary(name, buf); return; }
       if (dirty && !(await ui.confirm({ title: t("dirty.title"), text: t("dirty.replace"), okText: t("btn.replace"), danger: true }))) return;
-      setBinMode(false);
+      opened++; edits++; setBinMode(false);
       curFile = name;
       code.value = new TextDecoder().decode(buf).replace(/\r\n/g, "\n");
       setDirty(true); renderGutter(); setResPath(name); markSel();
@@ -779,6 +811,7 @@
   // can't go into the editor, so it is written right away; there is no "Save" for it
   async function uploadBinary(name, buf) {
     if (!(await ui.confirm({ title: t("ub.title", { file: name }), text: t("ub.text", { size: fmtSize(buf.byteLength), dir: res().dir }), okText: t("ub.ok") }))) return;
+    const from = view;
     setBusy(true);
     try {
       const j = await jsonFetch("/cgi-bin/save-file?" + qs("&name=" + encodeURIComponent(name)), {
@@ -787,8 +820,10 @@
         body: buf,
       });
       if (!j.ok) { setConsole(t("title.error"), j.output || "unknown", "err"); showToast(t("ub.fail"), "err"); return; }
-      setDirty(false); curFile = name;
+      if (view !== from) { showToast(t("ub.toast"), "ok"); return; }
+      opened++; setDirty(false); curFile = name;
       await loadFileList();
+      if (view !== from || curFile !== name) return;
       setBinMode(true, name);
       $("cfgPath").textContent = res().dir + "/" + name;
       setResPath(name); markSel();
@@ -828,28 +863,36 @@
     return out;
   }
 
-  // text as a string, .mrs as {encoding:"base64",data:…}
+  // text as a string, .mrs and what is not UTF-8 as {encoding:"base64",data:…}.
+  // Anything that can't be read stops it: a backup that lacks a file silently is worse
+  // than none.
   async function exportJson() {
     setBusy(true); bkLog(t("bk.collecting"));
+    const read = async (url, what, size) => {
+      const r = authCheck(await fetch(url, { cache: "no-store" }));
+      if (!r.ok) throw new Error(t("err.http", { what, status: r.status }));
+      const buf = await r.arrayBuffer();
+      if (size != null && buf.byteLength !== size) throw new Error(what + ": " + buf.byteLength + " / " + size);
+      return buf;
+    };
+    const asText = (buf) => {
+      try { return new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(buf); } catch { return null; }
+    };
     try {
       const files = {};
       let bin = 0;
-      const r = authCheck(await fetch("/cgi-bin/get-config", { cache: "no-store" }));
-      files["config.yaml"] = await r.text();
+      const cfg = asText(await read("/cgi-bin/get-config", "get-config"));
+      if (cfg === null) throw new Error("config.yaml: UTF-8");
+      files["config.yaml"] = cfg;
       for (const dir of BK_DIRS) {
-        let list = [];
-        try { list = await jsonFetch("/cgi-bin/list-files?dir=" + encodeURIComponent(dir)); }
-        catch { continue; }
+        const list = await jsonFetch("/cgi-bin/list-files?dir=" + encodeURIComponent(dir));
         for (const it of list) {
-          const fr = authCheck(await fetch("/cgi-bin/get-file?dir=" + encodeURIComponent(dir)
-            + "&name=" + encodeURIComponent(it.file), { cache: "no-store" }));
-          if (isBin(it.file)) {
-            files[dir + "/" + it.file] =
-              { encoding: "base64", data: b64FromBuf(await fr.arrayBuffer()) };
-            bin++;
-          } else {
-            files[dir + "/" + it.file] = await fr.text();
-          }
+          const path = dir + "/" + it.file;
+          const buf = await read("/cgi-bin/get-file?dir=" + encodeURIComponent(dir)
+            + "&name=" + encodeURIComponent(it.file), path, it.size);
+          const text = isBin(it.file) ? null : asText(buf);
+          if (text === null) { files[path] = { encoding: "base64", data: b64FromBuf(buf) }; bin++; }
+          else files[path] = text;
         }
       }
       const bundle = {
@@ -895,7 +938,7 @@
             skipped++; lines.push(t("bk.skipBad", { p })); continue;
           }
           const j = await jsonFetch("/cgi-bin/save-file?dir=" + encodeURIComponent(dir)
-            + "&name=" + encodeURIComponent(name), opts);
+            + "&name=" + encodeURIComponent(name) + (v === "" ? "&empty=1" : ""), opts);
           if (j.ok) { written++; } else { skipped++; lines.push(t("bk.notWritten", { p, msg: j.output || "?" })); }
         }
         if (typeof bundle.files["config.yaml"] === "string") {
@@ -914,8 +957,8 @@
   async function exportTar() {
     setBusy(true); bkLog(t("bk.collectingTar"));
     try {
-      const r = await fetch("/cgi-bin/export-all", { method: "POST", cache: "no-store" });
-      if (!r.ok) throw new Error("HTTP " + r.status);
+      const r = authCheck(await fetch("/cgi-bin/export-all", { method: "POST", cache: "no-store" }));
+      if (!r.ok) throw new Error("HTTP " + r.status + " " + (await r.text()).trim());
       const blob = await r.blob();
       saveBlob("mihomo-ros-backup-" + stamp() + ".tar", blob);
       bkLog(t("bk.tarDone", { n: blob.size }));
@@ -949,7 +992,7 @@
     if (view === "yaml") {
       await loadConfig();
     } else if (isRes(view)) {
-      setBinMode(false);
+      opened++; setBinMode(false);
       curFile = null; code.value = ""; renderGutter();
       $("cfgPath").textContent = t("f.noFile"); setResPath(null);
       setConsole(t("out.title"), t("out.reread"), "muted");
@@ -971,7 +1014,7 @@
 
   /* ── view switching ─────────────────────────────────────── */
   function snapshot() {
-    if (view === "yaml") store.yaml = { full: cfgFull, sel: cfgSel, dirty };
+    if (view === "yaml") { if (cfgKnown) store.yaml = { full: cfgFull, sel: cfgSel, dirty }; }
     else store[view] = { text: code.value, dirty, cfgPath: $("cfgPath").textContent, curFile };
   }
   function applyChrome(v) {
@@ -1008,7 +1051,7 @@
   function switchView(v) {
     if (v === view) return;
     snapshot();
-    view = v;
+    view = v; opened++;
     binMode = false;
     applyChrome(v);
     syncBinButtons();
@@ -1163,7 +1206,7 @@
   document.addEventListener("keydown", (e) => {
     if (!(e.ctrlKey || e.metaKey)) return;
     if (e.key === "s") { e.preventDefault(); view === "yaml" ? apply() : saveFile(); }
-    else if (e.key === "Enter") { e.preventDefault(); view === "yaml" ? validate() : validateFile(); }
+    else if (e.key === "Enter" && view !== "tools") { e.preventDefault(); view === "yaml" ? validate() : validateFile(); }
   });
   window.addEventListener("beforeunload", (e) => { if (dirty) { e.preventDefault(); e.returnValue = ""; } });
   window.addEventListener("resize", paintHL);   // recompute the scrollbar compensation

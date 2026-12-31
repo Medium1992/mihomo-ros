@@ -2,15 +2,19 @@
 # POST raw YAML body -> validate (in tmpfs), save, hot-reload mihomo via API.
 # Validation runs in /dev/shm (no flash wear); only the final config.yaml is
 # written to flash, atomically (temp on the same FS + rename).
-# Returns: { "ok": bool, "stage": "validate|apply", "output": "..." }
+# Returns: { "ok": bool, "stage": "validate|save|apply|restart", "output": "..." }
 . /www/cgi-bin/_lib.sh
 . /www/cgi-bin/_guard.sh
 guard_json
 
 TMPDIR_="/dev/shm"; { [ -d "$TMPDIR_" ] && [ -w "$TMPDIR_" ]; } || TMPDIR_="/tmp"
 CAND="$TMPDIR_/.cfg-save.$$"
-read_body > "$CAND"
 trap 'rm -f "$CAND"' EXIT
+if ! receive "$CAND"; then
+  send_json "400 Bad Request"
+  printf '{"ok":false,"stage":"validate","output":"%s"}' "$(cut_msg | json_escape)"
+  exit 0
+fi
 
 if [ ! -s "$CAND" ]; then
   send_json "400 Bad Request"
@@ -26,44 +30,19 @@ if ! OUT="$(SAFE_PATHS="$TMPDIR_" mihomo -t -d "$MIHOMO_DIR" -f "$CAND" 2>&1)"; 
   exit 0
 fi
 
-# remember the old external-controller/secret BEFORE swapping the config
-OLD_EC="$(_yaml external-controller)"
-OLD_SEC="$(_yaml secret)"
-
-# 2) commit: backup + atomic replace on the same filesystem
-[ -f "$CONFIG" ] && cp "$CONFIG" "$MIHOMO_DIR/.config.bak"
-NEW="$MIHOMO_DIR/.config.new"
-cp "$CAND" "$NEW" && mv -f "$NEW" "$CONFIG"
-
-# 2.5) external-controller/secret are NOT applied hot (the core's RESTful server
-#      starts once, when the process starts). If they changed,
-#      restart mihomo: kill -> the supervisor brings it back with the new config
-#      (on the new port/secret). Otherwise the panel would move to the new port while
-#      the core stayed on the old one -> "core unavailable".
-NEW_EC="$(_yaml external-controller)"
-NEW_SEC="$(_yaml secret)"
-if [ "$OLD_EC" != "$NEW_EC" ] || [ "$OLD_SEC" != "$NEW_SEC" ]; then
-  # shellcheck disable=SC2046  # pidof may return several PIDs
-  kill -9 $(pidof mihomo) 2>/dev/null || true
-  send_json "200 OK"
-  printf '{"ok":true,"stage":"restart","output":"%s"}' "$(L 'Конфиг сохранён. Изменены external-controller/secret — ядро перезапускается (несколько секунд).' 'Config saved. external-controller/secret changed, so the core is restarting (a few seconds).' '配置已保存。external-controller/secret 已更改，内核正在重启（需要几秒钟）。')"
-  exit 0
-fi
-
-# 3) hot-reload via RESTful API (API_SECRET was read at source time: the secret
-#    of the still-running core, so there is no 401).
-#    force is chosen by the panel (?force=true|false):
-#      false: SOFT, updates proxies/groups/rules/dns; inbound
-#              listeners/ports/TUN are NOT recreated (client sockets survive);
-#      true:  FULL, recreates listeners/ports/TUN too (needed when changing
-#              mixed-port/allow-lan/bind-address/tun/listeners), drops connections.
+# 2) commit and apply
 FORCE="$(query_get force)"; [ "$FORCE" = "true" ] || FORCE="false"
-if ! APIOUT="$(api PUT "/configs?force=$FORCE" "{\"path\":\"$CONFIG\"}" 2>&1)"; then
-  ESC="$(printf 'saved, but reload failed:\n%s' "$APIOUT" | json_escape)"
-  send_json "200 OK"
-  printf '{"ok":false,"stage":"apply","output":"%s"}' "$ESC"
-  exit 0
-fi
+apply_config "$CAND" "$FORCE"; RC=$?
 
+case "$APPLY_STAGE:$RC" in
+  restart:*)
+    OK=true;  OUT="$(L 'Конфиг сохранён.' 'Config saved.' '配置已保存。') $(restart_msg)" ;;
+  apply:0)
+    OK=true;  OUT="config saved and applied" ;;
+  apply:*)
+    OK=false; OUT="$(printf 'saved, but reload failed:\n%s' "$APPLY_OUT")" ;;
+  *)
+    OK=false; OUT="$(unsaved_msg)" ;;
+esac
 send_json "200 OK"
-printf '{"ok":true,"stage":"apply","output":"config saved and applied"}'
+printf '{"ok":%s,"stage":"%s","output":"%s"}' "$OK" "$APPLY_STAGE" "$(printf '%s' "$OUT" | json_escape)"

@@ -20,6 +20,16 @@ case "$path" in
   *.sh)          new="${path}.disabled";  enabled=false ;;
 esac
 
-mv -f "$path" "$new"
+# both may exist, after a backup restored over an install: neither is to be lost
+if [ -e "$new" ]; then
+  send_json "409 Conflict"
+  printf '{"ok":false,"output":"%s"}' "$(L "уже есть ${new##*/}, удалите или переименуйте одну из версий" "${new##*/} already exists, delete or rename one of the two" "${new##*/} 已存在，请删除或重命名其中一个" | json_escape)"
+  exit 0
+fi
+if ! mv "$path" "$new" 2>/dev/null; then
+  send_json "500 Internal Server Error"
+  printf '{"ok":false,"output":"%s"}' "$(L 'не удалось переименовать файл' "couldn't rename the file" '无法重命名文件' | json_escape)"
+  exit 0
+fi
 send_json "200 OK"
 printf '{"ok":true,"enabled":%s,"file":"%s"}' "$enabled" "$(basename "$new" | json_escape)"

@@ -28,8 +28,11 @@ NAME="$(printf '%s' "$NAME" | tr -cd 'A-Za-z0-9._ -' | sed -E 's/^[[:space:]]+|[
 TMPDIR_="/dev/shm"; { [ -d "$TMPDIR_" ] && [ -w "$TMPDIR_" ]; } || TMPDIR_="/tmp"
 PFX="$TMPDIR_/.conv.$$"
 SRC="$PFX.src"
-read_body | sed 's/\r$//' > "$SRC"
 trap 'rm -f "$PFX"*' EXIT
+if ! receive "$SRC"; then
+  send_json "400 Bad Request"; printf '{"ok":false,"output":"%s"}' "$(cut_msg | json_escape)"; exit 0
+fi
+sed -i 's/\r$//' "$SRC"
 
 if [ ! -s "$SRC" ]; then
   send_json "400 Bad Request"; printf '{"ok":false,"output":"%s"}' "$(L 'пустой ввод' 'empty input' '输入为空')"; exit 0

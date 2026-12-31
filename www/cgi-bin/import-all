@@ -3,7 +3,8 @@
 # Returns: { "ok": bool, "output": "...", "written": N, "skipped": N }
 # Against tar-slip: tar -t rejects ".." and absolute paths, unpacking happens in tmpfs,
 # and only a basename that passes res_path is copied into place.
-# config.yaml goes last, and only if it passes mihomo -t.
+# config.yaml goes last, and only if it passes mihomo -t. "ok" is false if anything the
+# archive has for the panel could not be put in its place; "output" tells what.
 . /www/cgi-bin/_lib.sh
 . /www/cgi-bin/_guard.sh
 guard_json
@@ -23,7 +24,9 @@ rm -rf "$T"; mkdir -p "$T/x" || {
   printf '{"ok":false,"output":"no writable tmpdir"}'; exit 0; }
 trap 'rm -rf "$T"' EXIT
 
-read_body > "$T/in.tar"
+if ! receive "$T/in.tar"; then
+  send_json "400 Bad Request"; printf '{"ok":false,"output":"%s"}' "$(cut_msg | json_escape)"; exit 0
+fi
 if [ ! -s "$T/in.tar" ]; then
   send_json "400 Bad Request"; printf '{"ok":false,"output":"%s"}' "$(L 'пустой архив' 'empty archive' '归档为空')"; exit 0
 fi
@@ -50,6 +53,7 @@ tar -xf "$T/in.tar" -C "$T/x" 2>/dev/null || {
 
 SRC="$T/x"
 
+OK=true
 WRITTEN=0
 SKIPPED=0
 NOTES=""
@@ -67,7 +71,10 @@ for key in scripts scripts-post proxy-providers provider-rules; do
       SKIPPED=$((SKIPPED + 1)); note "$(L "пропущен $key/$bn (недопустимое имя или расширение)" "skipped $key/$bn (name or extension not allowed)" "已跳过 $key/$bn（文件名或扩展名不允许）")"
       continue
     fi
-    cp "$f" "$p" || { SKIPPED=$((SKIPPED + 1)); note "$(L "не записан $key/$bn" "not written $key/$bn" "未写入 $key/$bn")"; continue; }
+    case "$bn" in
+      *.mrs) is_mrs "$f" || { OK=false; SKIPPED=$((SKIPPED + 1)); note "$(L "пропущен" "skipped" "已跳过") $key/$bn: $(mrs_msg)"; continue; } ;;
+    esac
+    install_file "$f" "$p" || { OK=false; SKIPPED=$((SKIPPED + 1)); note "$(L "не записан $key/$bn" "not written $key/$bn" "未写入 $key/$bn")"; continue; }
     case "$key" in scripts|scripts-post) chmod +x "$p" 2>/dev/null || true ;; esac
     WRITTEN=$((WRITTEN + 1))
   done
@@ -76,18 +83,19 @@ done
 CFG_MSG=""
 if [ -f "$SRC/config.yaml" ]; then
   if ! OUT="$(SAFE_PATHS="$TMPDIR_" mihomo -t -d "$MIHOMO_DIR" -f "$SRC/config.yaml" 2>&1)"; then
-    SKIPPED=$((SKIPPED + 1))
+    OK=false; SKIPPED=$((SKIPPED + 1))
     CFG_MSG="$(L 'config.yaml из архива НЕ применён — не проходит проверку: ' 'config.yaml from the archive NOT applied, it fails validation: ' '归档中的 config.yaml 未应用，未通过校验：')$(printf '%s' "$OUT" | head -n3 | tr '\n' ' ')"
   else
-    [ -f "$CONFIG" ] && cp "$CONFIG" "$MIHOMO_DIR/.config.bak"
-    cp "$SRC/config.yaml" "$MIHOMO_DIR/.config.new" \
-      && mv -f "$MIHOMO_DIR/.config.new" "$CONFIG"
-    WRITTEN=$((WRITTEN + 1))
-    if api PUT "/configs?force=false" "{\"path\":\"$CONFIG\"}" >/dev/null 2>&1; then
-      CFG_MSG="$(L 'config.yaml восстановлен и применён' 'config.yaml restored and applied' 'config.yaml 已恢复并应用')"
-    else
-      CFG_MSG="$(L 'config.yaml восстановлен, но горячее применение не удалось — нажмите «Применить»' 'config.yaml restored, but the hot reload failed: press “Apply”' 'config.yaml 已恢复，但热重载失败：请点击「应用」')"
-    fi
+    apply_config "$SRC/config.yaml" false; RC=$?
+    case "$APPLY_STAGE:$RC" in
+      save:*) OK=false; SKIPPED=$((SKIPPED + 1)); CFG_MSG="$(unsaved_msg)" ;;
+      restart:*) WRITTEN=$((WRITTEN + 1))
+        CFG_MSG="$(L 'config.yaml восстановлен.' 'config.yaml restored.' 'config.yaml 已恢复。') $(restart_msg)" ;;
+      *:0) WRITTEN=$((WRITTEN + 1))
+        CFG_MSG="$(L 'config.yaml восстановлен и применён' 'config.yaml restored and applied' 'config.yaml 已恢复并应用')" ;;
+      *) OK=false; WRITTEN=$((WRITTEN + 1))
+        CFG_MSG="$(L 'config.yaml восстановлен, но горячее применение не удалось — нажмите «Применить»' 'config.yaml restored, but the hot reload failed: press “Apply”' 'config.yaml 已恢复，但热重载失败：请点击「应用」')" ;;
+    esac
   fi
 fi
 
@@ -98,5 +106,5 @@ $CFG_MSG"
 $NOTES"
 
 send_json "200 OK"
-printf '{"ok":true,"written":%s,"skipped":%s,"output":"%s"}' \
-  "$WRITTEN" "$SKIPPED" "$(printf '%s' "$MSG" | json_escape)"
+printf '{"ok":%s,"written":%s,"skipped":%s,"output":"%s"}' \
+  "$OK" "$WRITTEN" "$SKIPPED" "$(printf '%s' "$MSG" | json_escape)"
