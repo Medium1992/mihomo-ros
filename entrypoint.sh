@@ -187,10 +187,12 @@ restore_tun_routes() {   # $1 routes, one per line; 1 if any of them can't be ad
 $1
 EOF
 }
+. "$WEB_ROOT/cgi-bin/_yaml.sh"
 core_ready() {   # the TUN exists or the API listens: the config has been accepted
   [ -n "$(tun_index)" ] && return 0
-  _port="$(sed -n 's/^ *["'\'']\{0,1\}external-controller["'\'']\{0,1\}[[:space:]]*:.*:\([0-9]\{1,5\}\).*/\1/p' "$CONFIG" 2>/dev/null | head -n1)"
-  grep -q ":$(printf '%04X' "${_port:-9090}") [0-9A-F]*:0000 0A" /proc/net/tcp /proc/net/tcp6 2>/dev/null
+  _port="$(_yaml external-controller)"; _port="${_port##*:}"
+  case "$_port" in ''|*[!0-9]*) _port=9090 ;; esac
+  grep -q ":$(printf '%04X' "$_port") [0-9A-F]*:0000 0A" /proc/net/tcp /proc/net/tcp6 2>/dev/null
 }
 post_runner() {
   core_pid=; same=0
