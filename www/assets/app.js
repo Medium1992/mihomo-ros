@@ -699,6 +699,7 @@
       return;
     }
     if (r.kind === "sh" && !/\.sh$/.test(name)) name += ".sh";
+    if (dirty && !(await ui.confirm({ title: t("dirty.title"), text: t("dirty.openOther"), okText: t("btn.create"), danger: true }))) return;
     opened++; setBinMode(false);
     curFile = name;
     code.value = r.tpl;
@@ -811,7 +812,7 @@
   // can't go into the editor, so it is written right away; there is no "Save" for it
   async function uploadBinary(name, buf) {
     if (!(await ui.confirm({ title: t("ub.title", { file: name }), text: t("ub.text", { size: fmtSize(buf.byteLength), dir: res().dir }), okText: t("ub.ok") }))) return;
-    const from = view;
+    const from = view, before = opened;
     setBusy(true);
     try {
       const j = await jsonFetch("/cgi-bin/save-file?" + qs("&name=" + encodeURIComponent(name)), {
@@ -820,10 +821,10 @@
         body: buf,
       });
       if (!j.ok) { setConsole(t("title.error"), j.output || "unknown", "err"); showToast(t("ub.fail"), "err"); return; }
-      if (view !== from) { showToast(t("ub.toast"), "ok"); return; }
-      opened++; setDirty(false); curFile = name;
-      await loadFileList();
-      if (view !== from || curFile !== name) return;
+      if (view === from) await loadFileList();
+      // the editor holds another file's edits, or another file was opened meanwhile: it stays
+      if (view !== from || dirty || opened !== before) { showToast(t("ub.toast"), "ok"); return; }
+      opened++; curFile = name;
       setBinMode(true, name);
       $("cfgPath").textContent = res().dir + "/" + name;
       setResPath(name); markSel();
@@ -906,6 +907,10 @@
     finally { setBusy(false); }
   }
 
+  // a restore re-reads everything, so what is typed and not saved goes too
+  const restoreText = () => t("bk.overwrite")
+    + (dirty || Object.values(store).some((s) => s && s.dirty) ? " " + t("rl.text") : "");
+
   async function importJson() {
     pickFile(".json,application/json", async (text) => {
       let bundle;
@@ -915,7 +920,7 @@
         bkLog(t("bk.notBundle")); showToast(t("bk.wrongFormat"), "err"); return;
       }
       const paths = Object.keys(bundle.files);
-      if (!(await ui.confirm({ title: t("bk.restoreN", { n: paths.length }), text: t("bk.overwrite"), okText: t("btn.restore"), danger: true }))) return;
+      if (!(await ui.confirm({ title: t("bk.restoreN", { n: paths.length }), text: restoreText(), okText: t("btn.restore"), danger: true }))) return;
 
       setBusy(true);
       const lines = [];
@@ -969,7 +974,7 @@
 
   async function importTar() {
     pickFile(".tar", async (buf) => {
-      if (!(await ui.confirm({ title: t("bk.restoreTar"), text: t("bk.overwrite"), okText: t("btn.restore"), danger: true }))) return;
+      if (!(await ui.confirm({ title: t("bk.restoreTar"), text: restoreText(), okText: t("btn.restore"), danger: true }))) return;
       setBusy(true); bkLog(t("bk.unpacking"));
       try {
         const j = await jsonFetch("/cgi-bin/import-all", {
